@@ -86,7 +86,7 @@ jobs:
   xcode:
     if: ${{ !inputs.model_memory && !inputs.model_install }}
     runs-on: ${{ inputs.runner || 'macos-15' }}
-    timeout-minutes: ${{ inputs.signed_archive_follows && 40 || 60 }}
+    timeout-minutes: ${{ inputs.signed_archive_follows && 80 || 90 }}
     steps:
       - uses: actions/checkout@v4
         with:
