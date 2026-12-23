@@ -144,7 +144,7 @@ struct ModelUpdateCard: View {
     static func title(_ packID: String) -> LocalizedStringKey {
         switch packID {
         case "anime": return "动画画风"
-        case "animeturbo": return "精细画风"
+        case "animeturbo", "animeportrait": return "精细画风"
         case "sharpen": return "画面清晰度"
         case "viewadjust": return "AI 构图"
         case "message": return "自动留言"

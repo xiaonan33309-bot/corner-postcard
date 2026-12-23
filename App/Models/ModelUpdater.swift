@@ -189,6 +189,7 @@ final class ModelUpdater: ObservableObject {
                 return
             }
             lastCheck = Date()
+            library.use(ModelUpdatePlanner.settings(in: manifest, appBuild: appBuild))
             let updates = ModelUpdatePlanner.updates(in: manifest, installed: library.installedModels, appBuild: appBuild)
                 .filter { !broken.contains(key($0)) }
                 .filter { force || (postponed[key($0)] ?? .distantPast) < Date() }

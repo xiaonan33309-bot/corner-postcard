@@ -88,10 +88,15 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
               let data = try? Data(contentsOf: vocabURL),
               let vocab = try? JSONDecoder().decode([String].self, from: data) else { return nil }
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = .all
+        let params = library.params(ModelCatalog.message.id)
+        configuration.computeUnits = ModelChips.units(params)
         guard let encoder = try? MLModel(contentsOf: encoderURL, configuration: configuration),
               let decoder = try? MLModel(contentsOf: decoderURL, configuration: configuration) else { return nil }
-        return Models(encoder: encoder, decoder: decoder, sampler: MessageSampler(vocab: vocab))
+        var sampler = MessageSampler(vocab: vocab)
+        sampler.temperature = Float(params.number("temperature", Double(sampler.temperature), in: 0.1 ... 2))
+        sampler.topP = Float(params.number("topP", Double(sampler.topP), in: 0.05 ... 1))
+        sampler.repetitionPenalty = Float(params.number("repetitionPenalty", Double(sampler.repetitionPenalty), in: 1 ... 3))
+        return Models(encoder: encoder, decoder: decoder, sampler: sampler)
     }
 
     /// The centre square of the photo, as the model was trained.

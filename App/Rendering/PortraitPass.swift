@@ -11,6 +11,8 @@ import Vision
 /// they can be tested without a model.
 enum PortraitPass {
     static let functionName = "portrait"
+    /// The model of its own for faces (ModelCatalog.animePortrait).
+    static let resource = "AnimePortrait"
     /// At most this many faces are redrawn, largest first.
     static let maxFaces = 4
     /// The head-and-shoulders square: side = face height x `spread`, its centre `drop` face heights below the face's.
@@ -23,6 +25,28 @@ enum PortraitPass {
     /// teacher sometimes draws dark skin light; dark skin must clearly stay dark.
     static let maxLighter: Float = 40
 
+    /// The numbers above, or a downloaded model's own.
+    struct Numbers: Sendable, Equatable {
+        var maxFaces = PortraitPass.maxFaces
+        var spread = PortraitPass.spread
+        var drop = PortraitPass.drop
+        var minimumSide = PortraitPass.minimumSide
+        var maxLighter = PortraitPass.maxLighter
+        /// How much of the redrawn face shows: 1 all of it, 0 none.
+        var strength: Float = 1
+
+        static let standard = Numbers()
+
+        init(_ params: [String: Double] = [:]) {
+            maxFaces = params.whole("portraitFaces", PortraitPass.maxFaces, in: 0 ... 12)
+            spread = params.number("portraitSpread", PortraitPass.spread, in: 1 ... 5)
+            drop = params.number("portraitDrop", PortraitPass.drop, in: -1 ... 1)
+            minimumSide = params.whole("portraitMinimumSide", PortraitPass.minimumSide, in: 32 ... 1024)
+            maxLighter = Float(params.number("portraitMaxLighter", Double(PortraitPass.maxLighter), in: 0 ... 255))
+            strength = Float(params.number("portraitStrength", 1, in: 0 ... 1))
+        }
+    }
+
     /// A face box and the square drawn around it, in canvas pixels, origin top left.
     struct Crop: Equatable {
         var x: Int, y: Int, side: Int
@@ -31,7 +55,10 @@ enum PortraitPass {
     }
 
     /// Whether the installed pack carries the portrait function.
-    static func isAvailable(params: [String: Double]) -> Bool { (params["portrait"] ?? 0) >= 1 }
+    static func isAvailable(params: [String: Double]) -> Bool { params.isOn("portrait", false) && !params.isOn(failed, false) }
+
+    /// Kept with the installed pack when its portrait function could not be loaded on this iPhone.
+    static let failed = "portraitFailed"
 
     /// A pack of this interface has one function for both drawings, told which by the input below.
     static let oneFunctionInterface = 3
@@ -58,17 +85,17 @@ enum PortraitPass {
     }
 
     /// The squares to redraw for Vision face boxes (normalised, origin bottom left) on a canvas.
-    static func crops(faces: [CGRect], width: Int, height: Int) -> [Crop] {
+    static func crops(faces: [CGRect], width: Int, height: Int, numbers: Numbers = .standard) -> [Crop] {
         let boxes = faces
             .map { CGRect(x: $0.minX * Double(width), y: (1 - $0.maxY) * Double(height),
                           width: $0.width * Double(width), height: $0.height * Double(height)) }
             .sorted { $0.width * $0.height > $1.width * $1.height }
         var out: [Crop] = []
-        for box in boxes.prefix(maxFaces) {
-            var side = Int((box.height * spread).rounded())
+        for box in boxes.prefix(numbers.maxFaces) {
+            var side = Int((box.height * numbers.spread).rounded())
             side = min(side, width, height)
-            guard side >= minimumSide else { continue }
-            let cx = box.midX, cy = box.midY + drop * box.height
+            guard side >= numbers.minimumSide else { continue }
+            let cx = box.midX, cy = box.midY + numbers.drop * box.height
             let x = max(0, min(width - side, Int((cx - Double(side) / 2).rounded())))
             let y = max(0, min(height - side, Int((cy - Double(side) / 2).rounded())))
             out.append(Crop(x: x, y: y, side: side, faceX: box.minX - Double(x), faceY: box.minY - Double(y),
@@ -119,7 +146,8 @@ enum PortraitPass {
     /// Darkens a drawn square whose face came out much lighter than the photo's, so dark skin stays dark.
     /// Returns the factor used (1 = unchanged).
     @discardableResult
-    static func keepSkinDark(_ drawn: inout [UInt8], photo: [UInt8], side: Int, crop: Crop) -> Float {
+    static func keepSkinDark(_ drawn: inout [UInt8], photo: [UInt8], side: Int, crop: Crop,
+                             maxLighter: Float = PortraitPass.maxLighter) -> Float {
         let before = faceLuma(photo, side: side, crop: crop), after = faceLuma(drawn, side: side, crop: crop)
         guard after > before + maxLighter, after > 0 else { return 1 }
         let factor = (before + maxLighter) / after
@@ -190,18 +218,18 @@ enum PortraitPass {
     }
 
     /// Redraws the faces of `photo` (the lifted canvas-sized photo the tiles were drawn from) into `canvas`.
-    /// `draw` runs the portrait function on a 512 picture and returns BGRA bytes. Returns how many faces were redrawn.
+    /// `draw` runs the portrait function on a picture of `tile` pixels and returns BGRA bytes. Returns how many faces were redrawn.
     @discardableResult
-    static func apply(_ canvas: inout [UInt8], photo: CGImage, crops: [Crop],
+    static func apply(_ canvas: inout [UInt8], photo: CGImage, crops: [Crop], tile: Int = TurboTiles.tile, numbers: Numbers = .standard,
                       draw: (CGImage) throws -> [UInt8]) throws -> Int {
         var count = 0
         for crop in crops {
             try Task.checkCancellation()
             guard let cut = photo.cropping(to: CGRect(x: crop.x, y: crop.y, width: crop.side, height: crop.side)),
                   let original = pixels(of: photo, crop: crop) else { continue }
-            var piece = resized(try draw(cut), from: TurboTiles.tile, to: crop.side)
-            keepSkinDark(&piece, photo: original, side: crop.side, crop: crop)
-            blend(&canvas, width: photo.width, piece: piece, crop: crop, mask: mask(crop))
+            var piece = resized(try draw(cut), from: tile, to: crop.side)
+            keepSkinDark(&piece, photo: original, side: crop.side, crop: crop, maxLighter: numbers.maxLighter)
+            blend(&canvas, width: photo.width, piece: piece, crop: crop, mask: mask(crop).map { $0 * numbers.strength })
             count += 1
         }
         return count

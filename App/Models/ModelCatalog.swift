@@ -56,6 +56,11 @@ enum ModelCatalog {
     static let animeTurbo = ModelPack(id: "animeturbo", bundledVersion: 0, interface: 2, items: [
         .init(file: "AnimeTurbo.mlpackage", inputs: ["photo"], outputs: ["anime"]),
     ], minimumMemory: 7 << 30, testersFirst: true, minimumSystem: 18, alsoAccepts: [3])
+    /// A model of its own for faces, in place of the one-step drawer's portraits: it can then be updated without
+    /// downloading the drawer again. Same inputs and outputs; none is published yet.
+    static let animePortrait = ModelPack(id: "animeportrait", bundledVersion: 0, interface: 1, items: [
+        .init(file: "AnimePortrait.mlpackage", inputs: ["photo"], outputs: ["anime"]),
+    ], minimumMemory: 7 << 30, testersFirst: true, minimumSystem: 18)
     static let sharpen = ModelPack(id: "sharpen", bundledVersion: 1, interface: 1, items: [
         .init(file: "AnimeSharpen.mlpackage", inputs: ["anime"], outputs: ["sharp"]),
     ])
@@ -75,7 +80,7 @@ enum ModelCatalog {
     /// Downloads that must not be used any more, as `pack-version`; what is left of them is deleted at launch.
     static let withdrawn: Set<String> = ["animeturbo-1"]
 
-    static let all = [anime, animeTurbo, sharpen, viewAdjust, message]
+    static let all = [anime, animeTurbo, animePortrait, sharpen, viewAdjust, message]
 
     static func pack(_ id: String) -> ModelPack? { all.first { $0.id == id } }
 
@@ -92,6 +97,21 @@ enum ModelCatalog {
 struct ModelManifest: Codable, Sendable, Equatable {
     var schema: Int
     var packs: [Pack]
+    /// Numbers for models that iPhones have already, the ones inside the app included.
+    var settings: [Settings]? = nil
+
+    /// Changes the numbers of a pack without a new version of its files.
+    struct Settings: Codable, Sendable, Equatable {
+        var id: String
+        /// Only for this version of the pack; any when left out.
+        var version: Int?
+        /// Oldest app build these numbers are for.
+        var minAppBuild: Int?
+        /// Only in TestFlight builds.
+        var testersOnly: Bool?
+        /// They replace the pack's own; `off` = 1 stops using the downloaded files.
+        var params: [String: Double]
+    }
 
     struct Pack: Codable, Sendable, Equatable {
         var id: String
@@ -134,6 +154,18 @@ struct InstalledModels: Codable, Sendable, Equatable {
     }
 
     var packs: [String: Entry] = [:]
+    /// The manifest's settings that are for this app, as they were last seen.
+    var settings: [ModelManifest.Settings]? = nil
+
+    /// The numbers for a pack: those of the download in use, then the settings sent for its version.
+    func params(_ spec: ModelPack) -> [String: Double] {
+        var params = ModelUpdatePlanner.usesDownload(spec, installed: self) ? packs[spec.id]?.params ?? [:] : [:]
+        let version = ModelUpdatePlanner.currentVersion(of: spec, installed: self)
+        for one in settings ?? [] where one.id == spec.id && (one.version ?? version) == version {
+            params.merge(one.params) { $1 }
+        }
+        return params
+    }
 }
 
 /// One pack the manifest offers that is newer than what this iPhone has.
@@ -158,8 +190,9 @@ enum ModelUpdatePlanner {
         guard manifest.schema <= ModelManifest.currentSchema else { return [] }
         var best: [String: ModelManifest.Pack] = [:]
         for pack in manifest.packs {
-            guard let spec = ModelCatalog.pack(pack.id), spec.accepts(pack.interface), memory >= spec.minimumMemory,
-                  system >= spec.minimumSystem, testing || !spec.testersFirst || pack.params?["appStore"] == 1,
+            guard let spec = ModelCatalog.pack(pack.id), spec.accepts(pack.interface),
+                  memory >= memoryNeeded(spec, params: pack.params ?? [:]),
+                  system >= (pack.params ?? [:]).whole("minimumSystem", spec.minimumSystem, in: 0 ... 99), testing || !spec.testersFirst || pack.params?["appStore"] == 1,
                   (pack.minAppBuild ?? 0) <= appBuild, isValid(pack, for: spec) else { continue }
             if let other = best[pack.id], other.version >= pack.version { continue }
             best[pack.id] = pack
@@ -168,6 +201,21 @@ enum ModelUpdatePlanner {
             guard let pack = best[spec.id] else { return nil }
             let current = currentVersion(of: spec, installed: installed)
             return pack.version > current ? ModelUpdate(pack: pack, current: current) : nil
+        }
+    }
+
+    /// The RAM an iPhone needs for a pack, which a smaller or larger version can change (`minimumMemoryGB`; an iPhone
+    /// reports a little less than it is sold with, so 5 stands for 6 GB and 7 for 8 GB).
+    static func memoryNeeded(_ spec: ModelPack, params: [String: Double]) -> UInt64 {
+        guard let wanted = params["minimumMemoryGB"], wanted.isFinite else { return spec.minimumMemory }
+        return UInt64(max(3, min(64, wanted)) * 1_073_741_824)
+    }
+
+    /// The settings in a manifest that are for this app.
+    static func settings(in manifest: ModelManifest, appBuild: Int, testing: Bool = isTestFlight) -> [ModelManifest.Settings] {
+        guard manifest.schema <= ModelManifest.currentSchema else { return [] }
+        return (manifest.settings ?? []).filter {
+            ModelCatalog.pack($0.id) != nil && ($0.minAppBuild ?? 0) <= appBuild && (testing || $0.testersOnly != true)
         }
     }
 

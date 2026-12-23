@@ -51,7 +51,7 @@ final class ModelLibrary: @unchecked Sendable {
         if let found = ModelCatalog.pack(holding: name), found.item.installedName == name + "." + ext {
             let pack = found.pack, item = found.item
             let state = installedModels
-            if ModelUpdatePlanner.usesDownload(pack, installed: state), let entry = state.packs[pack.id] {
+            if ModelUpdatePlanner.usesDownload(pack, installed: state), !state.params(pack).isOn("off", false), let entry = state.packs[pack.id] {
                 let file = folder(pack.id, entry.version).appendingPathComponent(item.installedName)
                 if FileManager.default.fileExists(atPath: file.path) { return file }
             }
@@ -59,12 +59,28 @@ final class ModelLibrary: @unchecked Sendable {
         return bundle.url(forResource: name, withExtension: ext)
     }
 
-    /// Tuning numbers that came with the downloaded version of a pack; empty for the bundled one.
+    /// Tuning numbers that came with the downloaded version of a pack, or were sent for the version in use.
     func params(_ packID: String) -> [String: Double] {
         guard let spec = ModelCatalog.pack(packID) else { return [:] }
-        let state = installedModels
-        guard ModelUpdatePlanner.usesDownload(spec, installed: state) else { return [:] }
-        return state.packs[packID]?.params ?? [:]
+        return installedModels.params(spec)
+    }
+
+    /// Puts the manifest's settings in use. Posts `modelsDidChange` when they are not the ones in use already.
+    func use(_ settings: [ModelManifest.Settings]) {
+        lock.lock()
+        let old = installed.settings ?? []
+        guard old != settings else { return lock.unlock() }
+        var state = installed
+        state.settings = settings.isEmpty ? nil : settings
+        installed = state
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(state).write(to: root.appendingPathComponent("installed.json"), options: .atomic)
+        lock.unlock()
+        // With other numbers the large model gets another chance on an iPhone where it failed.
+        let drawer = ModelCatalog.animeTurbo.id
+        if old.filter({ $0.id == drawer }) != settings.filter({ $0.id == drawer }) { TurboGuard.forget() }
+        DiagnosticLog.write("settings for \(settings.map(\.id).joined(separator: ", "))")
+        NotificationCenter.default.post(name: .modelsDidChange, object: self)
     }
 
     func folder(_ packID: String, _ version: Int) -> URL {
@@ -126,27 +142,28 @@ final class ModelLibrary: @unchecked Sendable {
                     if pack.interface == PortraitPass.oneFunctionInterface { item.inputs.append(PortraitPass.input) }
                     let compiled = target.appendingPathComponent(item.installedName)
                     await step(.preparing)
-                    let usesNeuralEngine = try await Self.prepareWhereItRuns(compiled, item: item, of: pack, whenQuiet: whenQuiet) { units in
+                    let units = try await Self.prepareWhereItRuns(compiled, item: item, of: pack, order: ModelChips.order(params),
+                                                                  whenQuiet: whenQuiet) { units in
                         let configuration = MLModelConfiguration()
                         configuration.computeUnits = units
                         return configuration
                     }
-                    if !usesNeuralEngine { params[Self.drawerWithoutNeuralEngine] = 1 }
+                    params[Self.foundUnits] = Double(units.rawValue)
                     // One after the other, so the two functions are never in memory together.
                     if #available(iOS 18.0, *), PortraitPass.isAvailable(params: params),
                        pack.interface != PortraitPass.oneFunctionInterface {
                         await step(.preparingPortraits)
                         do {
-                            let usesNeuralEngine = try await Self.prepareWhereItRuns(compiled, item: item, of: pack, whenQuiet: whenQuiet) {
-                                PortraitPass.configuration(units: $0)
-                            }
-                            if !usesNeuralEngine { params[Self.portraitsWithoutNeuralEngine] = 1 }
+                            let units = try await Self.prepareWhereItRuns(
+                                compiled, item: item, of: pack, order: ModelChips.order(params, key: "portraitChips"),
+                                whenQuiet: whenQuiet) { PortraitPass.configuration(units: $0) }
+                            params[Self.foundPortraitUnits] = Double(units.rawValue)
                         } catch is CancellationError {
                             throw CancellationError()
                         } catch {
                             // The drawer itself works: this version draws without the portrait function here,
                             // rather than trying for a minute at every photo of a person.
-                            params["portrait"] = 0
+                            params[PortraitPass.failed] = 1
                             DiagnosticLog.write("installed without portraits: \(DiagnosticLog.describe(error))")
                             DiagnosticReport.failed("portrait")
                         }
@@ -254,11 +271,17 @@ final class ModelLibrary: @unchecked Sendable {
     /// 665 MB) measured 0.53 GB at its peak on a Mac (CPU and GPU; Neural Engine memory is not visible there, and
     /// palettised weights may unpack to about 1.9 GB on it), so 4x the download leaves a wide margin. Version 3 is
     /// larger only by its portrait weights, and one function is loaded at a time: it needs no more than version 2.
-    private static func makeRoom(for size: Int64) throws {
+    /// A pack can bring its own measured need (`minimumFreeMB`).
+    private static func makeRoom(for pack: ModelManifest.Pack) throws {
         LoadedModels.releaseAll()
         // 0 where iOS sets no limit, such as the simulator.
         let available = Int64(os_proc_available_memory())
-        if available > 0, available < min(size * 4, 2_660_000_000) { throw InstallError.notEnoughMemory }
+        if available > 0, available < roomNeeded(for: pack) { throw InstallError.notEnoughMemory }
+    }
+
+    static func roomNeeded(for pack: ModelManifest.Pack) -> Int64 {
+        let usual = min(pack.size * 4, 2_660_000_000)
+        return Int64((pack.params ?? [:]).number("minimumFreeMB", Double(usual) / 1_000_000, in: 0 ... 16_000) * 1_000_000)
     }
 
     /// The compiled model loads and has every feature the app's code uses.
@@ -276,31 +299,26 @@ final class ModelLibrary: @unchecked Sendable {
         return model
     }
 
-    /// Kept with the installed pack: the function runs on the graphics chip and the processor only on this iPhone.
-    static let drawerWithoutNeuralEngine = "drawerWithoutNeuralEngine"
-    static let portraitsWithoutNeuralEngine = "portraitsWithoutNeuralEngine"
+    /// Kept with the installed pack: the chips each function was found to run on (MLComputeUnits' number).
+    static let foundUnits = "foundChips"
+    static let foundPortraitUnits = "foundPortraitChips"
 
-    static func units(_ params: [String: Double], withoutNeuralEngine key: String) -> MLComputeUnits {
-        params[key] == 1 ? .cpuAndGPU : .all
-    }
-
-    /// Prepares with every chip, and without the Neural Engine when Core ML cannot build the model for that. Returns
-    /// whether the Neural Engine may be used.
-    private static func prepareWhereItRuns(_ compiled: URL, item: ModelPack.Item, of pack: ModelManifest.Pack,
+    /// Prepares with the first chips of `order`, and with the next when Core ML cannot build the model for those.
+    /// Returns the ones that worked.
+    private static func prepareWhereItRuns(_ compiled: URL, item: ModelPack.Item, of pack: ModelManifest.Pack, order: [MLComputeUnits],
                                            whenQuiet: @Sendable () async throws -> Void,
-                                           configuration: @escaping @Sendable (MLComputeUnits) -> MLModelConfiguration) async throws -> Bool {
-        do {
-            try await prepare(compiled, item: item, of: pack, whenQuiet: whenQuiet) { configuration(.all) }
-            return true
-        } catch InstallError.unusable(let first) {
-            DiagnosticLog.write("without the Neural Engine now, after: \(first)")
+                                           configuration: @escaping @Sendable (MLComputeUnits) -> MLModelConfiguration) async throws -> MLComputeUnits {
+        var problems: [String] = []
+        for units in order {
             do {
-                try await prepare(compiled, item: item, of: pack, whenQuiet: whenQuiet) { configuration(.cpuAndGPU) }
-                return false
-            } catch InstallError.unusable(let second) {
-                throw InstallError.unusable("all: \(first)\nGPU: \(second)")
+                try await prepare(compiled, item: item, of: pack, whenQuiet: whenQuiet) { configuration(units) }
+                return units
+            } catch InstallError.unusable(let problem) {
+                problems.append("chips \(units.rawValue): \(problem)")
+                DiagnosticLog.write(problems[problems.count - 1])
             }
         }
+        throw InstallError.unusable(problems.joined(separator: "\n"))
     }
 
     /// One preparation step: when the app is quiet, alone, and with room for it. iOS stops the drawing hardware when
@@ -314,7 +332,7 @@ final class ModelLibrary: @unchecked Sendable {
             let away = Away()
             do {
                 return try await ModelGate.shared.run {
-                    try makeRoom(for: pack.size)
+                    try makeRoom(for: pack)
                     // If iOS closes the app during this, the version is not tried again (ModelTrial).
                     let trial = ModelTrial.Watch(pack.id, pack.version)
                     defer { trial.stop() }
