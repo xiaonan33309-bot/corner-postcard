@@ -30,6 +30,13 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.async { self.objectWillChange.send() }
         }
     }
+    /// At the camera or waiting for a drawing: nothing may lie over the picture or take the memory it needs.
+    var isOccupied: Bool {
+        switch phase {
+        case .camera, .developing: return true
+        case .home, .postcard: return false
+        }
+    }
     @Published private(set) var progress: Double = 0
     @Published var error: String? { didSet { if error == nil { errorNeedsSettings = false } } }
     /// The error is a permission the person can switch on: the alert offers the way there.
@@ -77,6 +84,10 @@ final class AppModel: ObservableObject {
     private var namingAgain = false
     /// Cards whose spot the geocoder had no name for; not asked again until the next launch.
     private var unnamable: Set<Postcard.ID> = []
+    /// Finds the subject of a photo. Tests put in slow ones.
+    var subjectFinder: @Sendable (CGImage) -> FocusPoint? = { AppModel.subjectFocus(in: $0) }
+    /// Cards the person has begun to share, save or put on the map: the app adds nothing to them by itself any more.
+    private var settled: Set<Postcard.ID> = []
 
     init(store: PostcardStore? = nil, signature: SignatureStore? = nil,
          renderer: any AnimeRendering = AnimeRenderers.preferred,
@@ -124,9 +135,13 @@ final class AppModel: ObservableObject {
         let renderer = renderer
         let writer = messageWriter
         // The message is written from the real photo while the picture is drawn; the user can change it later.
-        let message = Task.detached(priority: .utility) { writer?.message(for: photo) }
+        let message = Task.detached(priority: .utility) { () -> String? in
+            guard let writer else { return nil }
+            return await Self.apart { writer.message(for: photo) }
+        }
         // Where the subject is, so the wide fronts keep it instead of the plain middle.
-        let subject = Task.detached(priority: .utility) { Self.subjectFocus(in: photo) }
+        let find = subjectFinder
+        let subject = Task.detached(priority: .utility) { await Self.apart { find(photo) } }
         let report: @Sendable (Double) -> Void = { [weak self] value in
             Task { @MainActor in self?.advance(value) }
         }
@@ -137,7 +152,8 @@ final class AppModel: ObservableObject {
                     await Task.detached(priority: .userInitiated) { try? shots.keep(shot, photo: photo, original: original) }.value
                 }
                 let art = try await withTaskCancellationHandler {
-                    try await renderer.render(photo, progress: report)
+                    // Not while a downloaded model is being prepared: both together need too much memory.
+                    try await ModelGate.shared.run { try await renderer.render(photo, progress: report) }
                 } onCancel: {
                     message.cancel()
                     subject.cancel()
@@ -145,22 +161,13 @@ final class AppModel: ObservableObject {
                 try Task.checkCancellation()
                 // Encoding the full-size drawing takes a moment: do it off the main thread.
                 let encoded = await Task.detached(priority: .userInitiated) { PostcardStore.encoded(art) }.value
-                let text = await message.value
-                let focus = await subject.value
                 // Nothing is saved once the person has cancelled.
                 try Task.checkCancellation()
                 guard let self else { return }
-                var card = try self.store.add(art: art, encoded: encoded, original: original, date: shot.created,
+                // Saved at once: the words and the subject are added when they are ready, usually long before this.
+                let card = try self.store.add(art: art, encoded: encoded, original: original, date: shot.created,
                                               location: shot.location)
-                if let text, card.message.isEmpty {
-                    card.message = text
-                    card.messageSource = .auto
-                }
-                if let focus {
-                    card.focus = focus
-                    card.suggestedFocus = focus
-                }
-                if card.message != "" || focus != nil { self.store.update(card) }
+                self.complete(card.id, message: message, subject: subject)
                 self.sourcePhoto = (card.id, photo)
                 self.freshCards.insert(card.id)
                 shots.remove(shot)
@@ -190,6 +197,31 @@ final class AppModel: ObservableObject {
                 self.letGo()
             }
         }
+    }
+
+    /// Adds the default words and the subject to a saved card, each as soon as it is there. Whatever the person has
+    /// done with the card meanwhile stays as it is.
+    private func complete(_ id: Postcard.ID, message: Task<String?, Never>, subject: Task<FocusPoint?, Never>) {
+        Task { [weak self] in
+            guard let text = await message.value, let self, !self.settled.contains(id),
+                  var card = self.store.cards.first(where: { $0.id == id }),
+                  card.message.isEmpty, card.messageSource == nil else { return }
+            card.message = text
+            card.messageSource = .auto
+            withAnimation(Motion.settle) { self.update(card) }
+        }
+        Task { [weak self] in
+            guard let focus = await subject.value, let self,
+                  var card = self.store.cards.first(where: { $0.id == id }) else { return }
+            card.suggestedFocus = focus
+            if card.focus == nil, !self.settled.contains(id) { card.focus = focus }
+            withAnimation(Motion.settle) { self.update(card) }
+        }
+    }
+
+    /// The person is sharing, saving or publishing this card as they see it now.
+    func settle(_ card: Postcard) {
+        settled.insert(card.id)
     }
 
     /// 取消, or 不要了 after a failure: the photo goes too.
@@ -276,6 +308,14 @@ final class AppModel: ObservableObject {
                 let ceiling = min(0.95, self.reported + 0.4)
                 if self.progress < ceiling { self.progress += (ceiling - self.progress) * 0.02 }
             }
+        }
+    }
+
+    /// Runs long work outside the few threads that async code shares: the models and Vision can take long to start,
+    /// and must not hold a thread the drawing needs.
+    private nonisolated static func apart<Result: Sendable>(_ work: @escaping @Sendable () -> Result) async -> Result {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .utility).async { done.resume(returning: work()) }
         }
     }
 

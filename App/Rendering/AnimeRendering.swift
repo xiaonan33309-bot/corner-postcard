@@ -63,6 +63,9 @@ struct BundledStudentRenderer: AnimeRendering {
     let topPad: Int
     let workingLongEdge: Int
     let lift: DarkLift.Numbers
+    let finish: DrawingFinish
+    let units: MLComputeUnits
+    let sharpenUnits: MLComputeUnits
 
     init?(library: ModelLibrary = .shared) {
         guard let url = library.url(for: Self.resource) else { return nil }
@@ -76,6 +79,9 @@ struct BundledStudentRenderer: AnimeRendering {
         topPad = multipleOf16(params["topPad"], Self.topPad, in: 0 ... 512)
         workingLongEdge = multipleOf16(params["workingLongEdge"], Self.workingLongEdge, in: 256 ... 2048)
         lift = DarkLift.Numbers(params)
+        finish = DrawingFinish(params)
+        units = ModelChips.units(params)
+        sharpenUnits = ModelChips.units(library.params(ModelCatalog.sharpen.id))
     }
 
     static func workingSize(width: Int, height: Int, longEdge: Int = workingLongEdge) -> (width: Int, height: Int) {
@@ -92,10 +98,13 @@ struct BundledStudentRenderer: AnimeRendering {
 
     func render(_ image: CGImage, progress: @escaping @Sendable (Double) -> Void) async throws -> CGImage {
         let url = modelURL, sharpenURL = sharpenURL, topPad = topPad, workingLongEdge = workingLongEdge, lift = lift
+        let finish = finish, units = units, sharpenUnits = sharpenUnits
         let work = Task.detached(priority: .userInitiated) { () throws -> CGImage in
             progress(0.05)
             let configuration = MLModelConfiguration()
-            configuration.computeUnits = .all
+            configuration.computeUnits = units
+            let sharpenConfiguration = MLModelConfiguration()
+            sharpenConfiguration.computeUnits = sharpenUnits
             let model = try LoadedModels.model(at: url, configuration: configuration)
             try Task.checkCancellation()
             progress(0.2)
@@ -108,7 +117,8 @@ struct BundledStudentRenderer: AnimeRendering {
             try Task.checkCancellation()
             guard var buffer = output.featureValue(for: "anime")?.imageBufferValue else { throw RenderError.failed }
             progress(0.6)
-            if let sharpenURL, let sharp = try? Self.sharpen(buffer, modelURL: sharpenURL, configuration: configuration) {
+            if finish.sharpens, let sharpenURL,
+               let sharp = try? Self.sharpen(buffer, modelURL: sharpenURL, configuration: sharpenConfiguration) {
                 buffer = sharp
             }
             try Task.checkCancellation()
@@ -122,7 +132,7 @@ struct BundledStudentRenderer: AnimeRendering {
             let scaled = drawn.transformed(by: CGAffineTransform(scaleX: CGFloat(target.width) / drawn.extent.width,
                                                                   y: CGFloat(target.height) / drawn.extent.height))
             let context = CIContext(options: [.cacheIntermediates: false])
-            guard let result = context.createCGImage(scaled, from: CGRect(x: 0, y: 0, width: target.width, height: target.height),
+            guard let result = context.createCGImage(finish.applied(to: scaled), from: CGRect(x: 0, y: 0, width: target.width, height: target.height),
                                                      format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
             else { throw RenderError.failed }
             progress(1)
@@ -160,54 +170,88 @@ struct TurboRenderer: AnimeRendering {
     let version: Int
     let modelURL: URL
     let sharpenURL: URL?
+    /// A model of its own for faces, when one has been downloaded.
+    let portraitURL: URL?
     let lift: DarkLift.Numbers
-    /// The pack also holds the `portrait` function (PortraitPass).
+    let finish: DrawingFinish
+    let faceNumbers: PortraitPass.Numbers
+    /// Faces are redrawn: by the pack itself (PortraitPass) or by the model of their own.
     let portrait: Bool
+    private let params: [String: Double]
+    /// The chips each function was found to run on when it was installed.
+    let units: MLComputeUnits
+    let portraitUnits: MLComputeUnits
+    let sharpenUnits: MLComputeUnits
+    /// Finds the faces in a photo. Tests put in their own.
+    var faces: @Sendable (CGImage) -> [CGRect] = { PortraitPass.faces(in: $0) }
 
     init?(library: ModelLibrary = .shared, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
-        guard memory >= ModelCatalog.animeTurbo.minimumMemory,
+        let params = library.params(ModelCatalog.animeTurbo.id)
+        guard memory >= ModelUpdatePlanner.memoryNeeded(ModelCatalog.animeTurbo, params: params),
               let url = library.url(for: Self.resource) else { return nil }
         modelURL = url
         sharpenURL = library.url(for: BundledStudentRenderer.sharpenResource)
-        lift = DarkLift.Numbers(library.params(ModelCatalog.animeTurbo.id))
-        portrait = PortraitPass.isAvailable(params: library.params(ModelCatalog.animeTurbo.id))
+        portraitURL = library.url(for: PortraitPass.resource)
+        let own = library.params(ModelCatalog.animePortrait.id)
+        self.params = params
+        lift = DarkLift.Numbers(params)
+        finish = DrawingFinish(params)
+        faceNumbers = PortraitPass.Numbers(params.merging(own) { $1 })
+        units = ModelChips.units(params, found: ModelLibrary.foundUnits)
+        if portraitURL == nil {
+            portrait = PortraitPass.isAvailable(params: params)
+            portraitUnits = ModelChips.units(params, key: "portraitChips", found: ModelLibrary.foundPortraitUnits)
+        } else {
+            portrait = true
+            portraitUnits = ModelChips.units(own, found: ModelLibrary.foundUnits)
+        }
+        sharpenUnits = ModelChips.units(library.params(ModelCatalog.sharpen.id))
         version = library.installedModels.packs[ModelCatalog.animeTurbo.id]?.version ?? 0
     }
 
     func render(_ image: CGImage, progress: @escaping @Sendable (Double) -> Void) async throws -> CGImage {
         let url = modelURL, sharpenURL = sharpenURL, lift = lift, portrait = portrait
+        let units = units, portraitUnits = portraitUnits, sharpenUnits = sharpenUnits
+        let portraitURL = portraitURL, faces = faces, finish = finish, faceNumbers = faceNumbers
+        let params = params
         let work = Task.detached(priority: .userInitiated) { () throws -> CGImage in
             progress(0.03)
             let configuration = MLModelConfiguration()
-            configuration.computeUnits = .all
-            var scene: MLModel? = try LoadedModels.model(at: url, configuration: configuration)
+            configuration.computeUnits = sharpenUnits
+            let drawerConfiguration = MLModelConfiguration()
+            drawerConfiguration.computeUnits = units
+            var scene: MLModel? = try LoadedModels.model(at: url, configuration: drawerConfiguration)
             try Task.checkCancellation()
-            let tile = TurboTiles.tile
-            let canvas = TurboTiles.canvas(width: image.width, height: image.height)
+            let tile = try Self.tile(of: scene)
+            let layout = TurboTiles.Layout(tile: tile, params)
+            let canvas = TurboTiles.canvas(width: image.width, height: image.height, layout)
             guard let photo = DarkLift.prepared(image, width: canvas.width, height: canvas.height, numbers: lift),
                   let small = DarkLift.prepared(image, width: tile, height: tile, numbers: lift)
             else { throw BundledStudentRenderer.RenderError.failed }
-            func draw(_ picture: CGImage, with model: MLModel?) throws -> [UInt8] {
+            func draw(_ picture: CGImage, with model: MLModel?, portrait: Bool = false) throws -> [UInt8] {
                 guard let model else { throw BundledStudentRenderer.RenderError.failed }
+                let tile = try Self.tile(of: model)
                 let input = try MLFeatureValue(cgImage: picture, pixelsWide: tile, pixelsHigh: tile,
                                                pixelFormatType: kCVPixelFormatType_32BGRA, options: nil)
+                var inputs = ["photo": input]
+                inputs[PortraitPass.input] = try PortraitPass.value(portrait, for: model)
                 let output = try autoreleasepool {
-                    try LoadedModels.predict(model, MLDictionaryFeatureProvider(dictionary: ["photo": input]))
+                    try LoadedModels.predict(model, MLDictionaryFeatureProvider(dictionary: inputs))
                 }
                 guard let buffer = output.featureValue(for: "anime")?.imageBufferValue,
                       let pixels = TurboTiles.bgra(buffer, width: tile, height: tile)
                 else { throw BundledStudentRenderer.RenderError.failed }
                 return pixels
             }
-            let xs = TurboTiles.starts(canvas.width), ys = TurboTiles.starts(canvas.height)
-            let crops = portrait ? PortraitPass.crops(faces: PortraitPass.faces(in: photo),
-                                                      width: canvas.width, height: canvas.height) : []
+            let xs = TurboTiles.starts(canvas.width, layout), ys = TurboTiles.starts(canvas.height, layout)
+            let crops = portrait ? PortraitPass.crops(faces: faces(photo), width: canvas.width, height: canvas.height,
+                                                      numbers: faceNumbers) : []
             let steps = Double(xs.count * ys.count + 1 + crops.count)
             var done = 0.0
             let overview = try draw(small, with: scene)
             done += 1
             progress(0.05 + 0.8 * done / steps)
-            var blend = TurboTiles.Blend(width: canvas.width, height: canvas.height)
+            var blend = TurboTiles.Blend(width: canvas.width, height: canvas.height, layout: layout)
             for y in ys {
                 for x in xs {
                     try Task.checkCancellation()
@@ -221,17 +265,26 @@ struct TurboRenderer: AnimeRendering {
             var drawnPixels = blend.finished(overview: overview)
             if !crops.isEmpty, #available(iOS 18.0, *) {
                 // Faces are redrawn by the portrait function; if it cannot be loaded or fails, they keep the tiles.
-                // Only one of the two functions is in memory at a time: on the Neural Engine the weights of each may
-                // unpack to about 1.9 GB, and both together would be more than an 8 GB iPhone allows an app.
-                scene = nil
-                LoadedModels.release(url)
-                defer { LoadedModels.release(url) }
-                let faceConfiguration = PortraitPass.configuration()
-                if let faceModel = try? LoadedModels.model(at: url, configuration: faceConfiguration) {
+                // A model that draws portraits itself just stays loaded. Otherwise only one of the two functions is in
+                // memory at a time: on the Neural Engine the weights of each may unpack to about 1.9 GB, and both
+                // together would be more than an 8 GB iPhone allows an app.
+                let builtIn = portraitURL == nil && (scene.map(PortraitPass.isBuiltIn) ?? false)
+                var faceModel = scene
+                if !builtIn {
+                    faceModel = nil
+                    scene = nil
+                    LoadedModels.release(url)
+                    let settings = portraitURL == nil ? PortraitPass.configuration(units: portraitUnits) : MLModelConfiguration()
+                    settings.computeUnits = portraitUnits
+                    faceModel = try? LoadedModels.model(at: portraitURL ?? url, configuration: settings)
+                }
+                defer { if !builtIn { LoadedModels.release(portraitURL ?? url) } }
+                if let faceModel {
                     var redrawn = drawnPixels
                     do {
-                        try PortraitPass.apply(&redrawn, photo: photo, crops: crops) { cut in
-                            let pixels = try draw(cut, with: faceModel)
+                        try PortraitPass.apply(&redrawn, photo: photo, crops: crops, tile: try Self.tile(of: faceModel),
+                                               numbers: faceNumbers) { cut in
+                            let pixels = try draw(cut, with: faceModel, portrait: true)
                             done += 1
                             progress(0.05 + 0.8 * done / steps)
                             return pixels
@@ -244,7 +297,7 @@ struct TurboRenderer: AnimeRendering {
             }
             guard var buffer = TurboTiles.pixelBuffer(drawnPixels, width: canvas.width, height: canvas.height)
             else { throw BundledStudentRenderer.RenderError.failed }
-            if let sharpenURL,
+            if finish.sharpens, let sharpenURL,
                let sharp = try? BundledStudentRenderer.sharpen(buffer, modelURL: sharpenURL, configuration: configuration) {
                 buffer = sharp
             }
@@ -255,7 +308,7 @@ struct TurboRenderer: AnimeRendering {
             let scaled = drawn.transformed(by: CGAffineTransform(scaleX: CGFloat(target.width) / drawn.extent.width,
                                                                   y: CGFloat(target.height) / drawn.extent.height))
             let context = CIContext(options: [.cacheIntermediates: false])
-            guard let result = context.createCGImage(scaled, from: CGRect(x: 0, y: 0, width: target.width, height: target.height),
+            guard let result = context.createCGImage(finish.applied(to: scaled), from: CGRect(x: 0, y: 0, width: target.width, height: target.height),
                                                      format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
             else { throw BundledStudentRenderer.RenderError.failed }
             progress(1)
@@ -269,6 +322,25 @@ struct TurboRenderer: AnimeRendering {
     }
 }
 
+extension TurboRenderer {
+    /// The side of the square pictures the model takes.
+    static func tile(of model: MLModel?) throws -> Int {
+        guard let image = model?.modelDescription.inputDescriptionsByName["photo"]?.imageConstraint,
+              image.pixelsWide == image.pixelsHigh, (128 ... 2048).contains(image.pixelsWide)
+        else { throw BundledStudentRenderer.RenderError.failed }
+        return image.pixelsWide
+    }
+}
+
+extension DrawingFinish {
+    func applied(to picture: CIImage) -> CIImage {
+        guard changesColour else { return picture }
+        return picture.applyingFilter("CIColorControls", parameters: [
+            kCIInputContrastKey: contrast, kCIInputSaturationKey: saturation, kCIInputBrightnessKey: brightness,
+        ])
+    }
+}
+
 /// How the one-step drawer covers a photo with 512 tiles (tools/anime-turbo, checked against drawing the whole
 /// photo at once): the canvas is 1024 on its long side, tiles overlap by at least 128 and are blended with linear
 /// ramps, and the tiles' broad colours (a 32x box average) are replaced by those of the 512 overview.
@@ -278,23 +350,45 @@ enum TurboTiles {
     static let longSide = 1024
     static let coarse = 32
 
+    /// The numbers above, or a downloaded model's own. The tile is the size the model itself takes.
+    struct Layout: Sendable, Equatable {
+        var tile = TurboTiles.tile
+        var overlap = TurboTiles.overlap
+        var longSide = TurboTiles.longSide
+        var coarse = TurboTiles.coarse
+        /// How much of the overview's broad colours the tiles take: 1 all, 0 none.
+        var overview: Float = 1
+
+        static let standard = Layout()
+
+        init(tile: Int = TurboTiles.tile, _ params: [String: Double] = [:]) {
+            self.tile = tile
+            overlap = params.whole("overlap", tile / 4, in: 0 ... tile / 2)
+            longSide = max(tile, params.whole("longSide", TurboTiles.longSide, in: 256 ... 2048))
+            coarse = params.whole("coarse", TurboTiles.coarse, in: 8 ... 256)
+            overview = Float(params.number("overview", 1, in: 0 ... 1))
+        }
+    }
+
     /// The drawing canvas: 1024 on the long side, the short side to scale, at least one tile, multiples of 8.
-    static func canvas(width: Int, height: Int) -> (width: Int, height: Int) {
+    static func canvas(width: Int, height: Int, _ layout: Layout = .standard) -> (width: Int, height: Int) {
         let w = max(width, 1), h = max(height, 1)
-        let scale = Double(longSide) / Double(max(w, h))
-        func side(_ v: Int) -> Int { max(tile, Int((Double(v) * scale / 8).rounded()) * 8) }
+        let scale = Double(layout.longSide) / Double(max(w, h))
+        func side(_ v: Int) -> Int { max(layout.tile, Int((Double(v) * scale / 8).rounded()) * 8) }
         return (side(w), side(h))
     }
 
     /// Left (or top) edges of the tiles along one side, evenly spread so neighbours overlap by at least `overlap`.
-    static func starts(_ length: Int) -> [Int] {
+    static func starts(_ length: Int, _ layout: Layout = .standard) -> [Int] {
+        let tile = layout.tile, overlap = layout.overlap
         guard length > tile else { return [0] }
         let count = Int((Double(length - overlap) / Double(tile - overlap)).rounded(.up))
         return (0 ..< count).map { Int((Double($0 * (length - tile)) / Double(count - 1)).rounded()) }
     }
 
     /// Weight of a tile's pixel along one side: ramps up over the overlap where a neighbour exists.
-    static func ramp(_ i: Int, start: Int, length: Int) -> Float {
+    static func ramp(_ i: Int, start: Int, length: Int, _ layout: Layout = .standard) -> Float {
+        let tile = layout.tile, overlap = layout.overlap
         var weight: Float = 1
         if start > 0, i < overlap { weight = min(weight, Float(i + 1) / Float(overlap + 1)) }
         if start + tile < length, i >= tile - overlap { weight = min(weight, Float(tile - i) / Float(overlap + 1)) }
@@ -303,22 +397,25 @@ enum TurboTiles {
 
     struct Blend {
         let width: Int, height: Int
+        let layout: Layout
         private var sum: [Float]
         private var weight: [Float]
 
-        init(width: Int, height: Int) {
+        init(width: Int, height: Int, layout: Layout = .standard) {
+            self.layout = layout
             self.width = width
             self.height = height
             sum = [Float](repeating: 0, count: width * height * 3)
             weight = [Float](repeating: 0, count: width * height)
         }
 
-        /// Adds one drawn tile (BGRA, 512 x 512) at its place.
+        /// Adds one drawn tile (BGRA) at its place.
         mutating func add(_ pixels: [UInt8], x: Int, y: Int) {
+            let tile = layout.tile
             for row in 0 ..< tile {
-                let wy = TurboTiles.ramp(row, start: y, length: height)
+                let wy = TurboTiles.ramp(row, start: y, length: height, layout)
                 for column in 0 ..< tile {
-                    let w = wy * TurboTiles.ramp(column, start: x, length: width)
+                    let w = wy * TurboTiles.ramp(column, start: x, length: width, layout)
                     let source = (row * tile + column) * 4, target = (y + row) * width + x + column
                     sum[target * 3] += w * Float(pixels[source + 2])
                     sum[target * 3 + 1] += w * Float(pixels[source + 1])
@@ -328,8 +425,9 @@ enum TurboTiles {
             }
         }
 
-        /// The blended picture (BGRA), its broad colours taken from the overview (BGRA, 512 x 512).
+        /// The blended picture (BGRA), its broad colours taken from the overview (BGRA, as large as a tile).
         func finished(overview: [UInt8]) -> [UInt8] {
+            let tile = layout.tile
             var tiles = [Float](repeating: 0, count: width * height * 3)
             for i in 0 ..< width * height {
                 let w = max(weight[i], 1e-6)
@@ -343,12 +441,12 @@ enum TurboTiles {
                     whole[t] = Float(overview[s + 2]); whole[t + 1] = Float(overview[s + 1]); whole[t + 2] = Float(overview[s])
                 }
             }
-            let lowTiles = TurboTiles.lowPass(tiles, width: width, height: height)
-            let lowWhole = TurboTiles.lowPass(whole, width: width, height: height)
+            let lowTiles = TurboTiles.lowPass(tiles, width: width, height: height, coarse: layout.coarse)
+            let lowWhole = TurboTiles.lowPass(whole, width: width, height: height, coarse: layout.coarse)
             var out = [UInt8](repeating: 255, count: width * height * 4)
             for i in 0 ..< width * height {
                 for c in 0 ..< 3 {
-                    let v = tiles[i * 3 + c] - lowTiles[i * 3 + c] + lowWhole[i * 3 + c]
+                    let v = tiles[i * 3 + c] + (lowWhole[i * 3 + c] - lowTiles[i * 3 + c]) * layout.overview
                     out[i * 4 + 2 - c] = UInt8(max(0, min(255, v.rounded())))
                 }
             }
@@ -357,7 +455,7 @@ enum TurboTiles {
     }
 
     /// Box average over `coarse` x `coarse` cells, enlarged back with bilinear interpolation (RGB floats).
-    static func lowPass(_ rgb: [Float], width: Int, height: Int) -> [Float] {
+    static func lowPass(_ rgb: [Float], width: Int, height: Int, coarse: Int = TurboTiles.coarse) -> [Float] {
         let cw = max(1, width / coarse), ch = max(1, height / coarse)
         var cells = [Float](repeating: 0, count: cw * ch * 3), counts = [Float](repeating: 0, count: cw * ch)
         for y in 0 ..< height {

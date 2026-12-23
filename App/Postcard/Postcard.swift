@@ -91,6 +91,17 @@ struct Postcard: Codable, Identifiable, Hashable {
                 String(format: "%.3f,%.3f", middle.x, middle.y)].joined(separator: "\u{1F}")
     }
 
+    /// Whether a copy put up with this stamp shows something the person has changed since. A place name that the app
+    /// looked up, or filled in more fully later, is not their change: it never asks them to update the map.
+    func differs(fromMapStamp stamp: String) -> Bool {
+        var old = stamp.components(separatedBy: "\u{1F}"), new = mapStamp.components(separatedBy: "\u{1F}")
+        if placeSource == .auto, old.count == new.count, old.count > 1 {
+            old.remove(at: 1)
+            new.remove(at: 1)
+        }
+        return old != new
+    }
+
     /// The person wrote (or changed) the words on this card themselves.
     var hasOwnMessage: Bool {
         !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && messageSource != .auto

@@ -174,6 +174,7 @@ struct ComposeSheet: View {
         .onDisappear { keepWriting() }
         .onAppear {
             guard initialPlace == nil else { return }
+            model.settle(draft.card)
             message = draft.card.message
             initialMessage = draft.card.message
             autoMessage = draft.card.messageSource == .auto ? draft.card.message : nil

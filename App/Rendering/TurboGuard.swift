@@ -25,6 +25,8 @@ struct FallbackRenderer: AnimeRendering {
             // In the background iOS stops the drawing hardware; that says nothing about the model.
             let away = await MainActor.run { UIApplication.shared.applicationState == .background }
             trial.end(succeeded: away ? nil : false)
+            DiagnosticLog.write("drawing failed\(away ? " in the background" : ""): \(DiagnosticLog.describe(error))")
+            if !away { DiagnosticReport.failed("drawing") }
             try Task.checkCancellation()
             // Its memory goes first: the smaller model must not fail for the same reason.
             LoadedModels.releaseAll()

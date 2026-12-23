@@ -167,7 +167,7 @@ final class SharedMapModel: ObservableObject {
     /// The card was changed after it was put up, so the map shows an older version.
     func isOutdated(_ card: Postcard) -> Bool {
         guard let stamp = entry(for: card)?.stamp else { return false }
-        return stamp != card.mapStamp
+        return card.differs(fromMapStamp: stamp)
     }
 
     /// Other people see it now: put up, and not taken down after reports.

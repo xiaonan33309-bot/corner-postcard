@@ -26,9 +26,53 @@ final class LanguageScreensUITests: XCTestCase {
     }
 
     @MainActor
+    func testModelOfferInEveryLanguage() throws {
+        for (language, locale) in Self.languages {
+            let app = XCUIApplication()
+            app.launchArguments = ["-corner-postcard-ui-tests", "-model-offer", "-AppleLanguages", "(\(language))", "-AppleLocale", locale]
+            app.launch()
+            if app.buttons["welcome-start"].waitForExistence(timeout: 10) {
+                app.buttons["nickname-dice"].tap()
+                app.buttons["welcome-start"].tap()
+            }
+            XCTAssertTrue(app.buttons["model-update-now"].waitForExistence(timeout: 10), language)
+            sleep(1)
+            preview(app, "\(language)-model-offer")
+            app.terminate()
+
+            app.launchArguments[1] = "-model-installing"
+            app.launch()
+            if app.buttons["welcome-start"].waitForExistence(timeout: 10) {
+                app.buttons["nickname-dice"].tap()
+                app.buttons["welcome-start"].tap()
+            }
+            let banner = app.descendants(matching: .any)["model-update-banner"]
+            if banner.waitForExistence(timeout: 5) {
+                usleep(700_000)
+                preview(app, "\(language)-model-installed")
+                _ = banner.waitForNonExistence(timeout: 8)
+            }
+            app.buttons["mine"].tap()
+            let settings = app.buttons["settings"]
+            guard settings.waitForExistence(timeout: 8) else { XCTFail("\(language): no settings"); continue }
+            for _ in 0..<6 where !settings.isHittable { app.swipeUp() }
+            settings.tap()
+            guard app.buttons["models"].waitForExistence(timeout: 5) else { XCTFail("\(language): no models row"); continue }
+            sleep(1)
+            preview(app, "\(language)-model-installing-row")
+            app.buttons["models"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["model-install-progress"].waitForExistence(timeout: 5), language)
+            sleep(1)
+            preview(app, "\(language)-model-installing")
+            app.terminate()
+        }
+    }
+
+    @MainActor
     private func walk(language: String, locale: String) {
         let app = XCUIApplication()
-        app.launchArguments = ["-corner-postcard-ui-tests", "-AppleLanguages", "(\(language))", "-AppleLocale", locale]
+        // A model update under way: its notice over the map, its progress under 设置与帮助.
+        app.launchArguments = ["-corner-postcard-ui-tests", "-model-updating", "-AppleLanguages", "(\(language))", "-AppleLocale", locale]
         app.launch()
         defer { app.terminate() }
         let start = app.buttons["welcome-start"]
@@ -37,6 +81,11 @@ final class LanguageScreensUITests: XCTestCase {
             sleep(1)
             preview(app, "\(language)-welcome")
             start.tap()
+            if app.descendants(matching: .any)["model-update-banner"].waitForExistence(timeout: 5) {
+                usleep(700_000)
+                preview(app, "\(language)-model-banner")
+                _ = app.descendants(matching: .any)["model-update-banner"].waitForNonExistence(timeout: 8)
+            }
         }
         let open = app.buttons["open-camera"]
         guard open.waitForExistence(timeout: 10) else { return XCTFail("\(language): no home screen") }

@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "packs": [
+    {
+      "id": "animeturbo",
+      "version": 4,
+      "interface": 3,
+      "files": [
+        {
+          "path": "AnimeTurbo.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v4/animeturbo-v4--AnimeTurbo.mlpackage--Data--com.apple.CoreML--model.mlmodel",
+          "size": 1840031,
+          "sha256": "3f420b9b08af22a4ce436f32e45c821a6f8ace6161a5fe69d2f08f39e90828f7"
+        },
+        {
+          "path": "AnimeTurbo.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v4/animeturbo-v4--AnimeTurbo.mlpackage--Data--com.apple.CoreML--weights--weight.bin",
+          "size": 700256000,
+          "sha256": "7e589d55022ae53fef786b6eb4dcf10bf07461a2a9c3e51e8fc73a9e5c93d314"
+        },
+        {
+          "path": "AnimeTurbo.mlpackage/Manifest.json",
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v4/animeturbo-v4--AnimeTurbo.mlpackage--Manifest.json",
+          "size": 617,
+          "sha256": "c7e3a0b30997de480585848858003692cc3ed420e82c190b78091cd4c46bfab6"
+        }
+      ],
+      "notes": {
+        "zh-Hans": "动漫画风模型升级：新增人像美化，人物更好看也更像本人（约 700 MB，建议连接 Wi-Fi 下载）",
+        "en": "Anime model update: new portrait mode, people look prettier and still like themselves (about 700 MB; Wi-Fi recommended)",
+        "ja": "アニメ描画モデル更新：新しいポートレート補正で人物がより美しく、本人らしさもそのまま（約700MB、Wi-Fi推奨）"
+      },
+      "params": {
+        "portrait": 1.0
+      }
+    }
+  ]
+}
+

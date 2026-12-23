@@ -1,6 +1,17 @@
 name: StreetRoam App Store candidate
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: GitHub's Mac to run on; macos-15-intel is another pool, for when macos-15 has none free
+        required: false
+        type: string
+        default: macos-15
+      sign_runner:
+        description: The Mac that signs and uploads; the tests need macos-15 (Intel Macs draw too slowly and Core ML gives other numbers there)
+        required: false
+        type: string
+        default: macos-15
 
 permissions:
   contents: read
@@ -32,17 +43,42 @@ jobs:
           UPLOAD_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: node ci/streetroam-store-plan.mjs
 
-  validate:
+  tested:
     needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: find
+        name: Look for a full test run that passed on exactly these files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/tested_run.py
+
+  validate:
+    needs: [plan, tested]
+    if: needs.tested.outputs.run == ''
     uses: ./.github/workflows/ios.yml
     with:
+      runner: ${{ inputs.runner }}
       signed_archive_follows: true
       store_media: true
 
   sign:
-    needs: [plan, validate]
+    needs: [plan, tested, validate]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.tested.result == 'success' &&
+      (needs.validate.result == 'success' || (needs.validate.result == 'skipped' && needs.tested.outputs.run != '')) &&
+      github.repository == 'xiaonan33309-bot/corner-postcard' && github.ref == 'refs/heads/main'
     # macos-26 runners were not acquired three times on 2026-12-14; macos-15 ships Xcode 26.3.
-    runs-on: macos-15
+    runs-on: ${{ inputs.sign_runner }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app
     timeout-minutes: 75
@@ -56,9 +92,9 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           BUILD: ${{ needs.plan.outputs.build }}
-          TEAM: ${{ vars.APPLE_TEAM_ID }}
-          CERT_SHA256: ${{ vars.STREETROAM_CERT_SHA256 }}
-          PROFILE_UUID: ${{ vars.STREETROAM_PROFILE_UUID }}
+          TEAM: ${{ vars.APPLE_TEAM_ID || '6W6C23DMBN' }}
+          CERT_SHA256: ${{ vars.STREETROAM_CERT_SHA256 || '4666B572634928D3EF8BD45DA2D402ACE2FFF45684ECBA64CFF7923FDA2C6D06' }}
+          PROFILE_UUID: ${{ vars.STREETROAM_PROFILE_UUID || '4a9af56e-95a4-400e-a3b7-87e7c6dfe9e2' }}
           P12_B64: ${{ secrets.STREETROAM_DIST_P12_B64 }}
           P12_PASSWORD: ${{ secrets.STREETROAM_DIST_P12_PASSWORD }}
           PROFILE_B64: ${{ secrets.STREETROAM_STORE_PROFILE_B64 }}

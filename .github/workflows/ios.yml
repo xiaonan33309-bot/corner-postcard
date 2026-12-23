@@ -1,4 +1,6 @@
 name: iOS build and tests
+# The release workflows look for "all": ci/tested_run.py.
+run-name: "iOS build and tests: ${{ (inputs.language_screens || inputs.model_memory || inputs.model_install || inputs.only) && 'part' || 'all' }}"
 
 on:
   workflow_dispatch:
@@ -11,8 +13,28 @@ on:
         description: Only measure what a published model pack costs in memory (its id, for example animeturbo)
         type: string
         default: ''
+      model_install:
+        description: Only install the published one-step drawer in a simulator
+        type: boolean
+        default: false
+      runner:
+        description: GitHub's Mac to run on; macos-15-intel is another pool, for when macos-15 has none free (xcode-27 has macOS 27, whose Core ML is that of iOS 27)
+        type: string
+        default: macos-15
+      only:
+        description: Only run these tests (separated by spaces), for example StreetRoamTests/ModelPackTests (to try a fix of a failed test)
+        type: string
+        default: ''
+      model_function:
+        description: With model_memory, the function of a multifunction package to load (default function otherwise)
+        type: string
+        default: ''
   workflow_call:
     inputs:
+      runner:
+        description: The Mac to run on
+        type: string
+        default: macos-15
       signed_archive_follows:
         description: The calling release workflow builds and verifies the device archive
         type: boolean
@@ -28,7 +50,7 @@ permissions:
 jobs:
   model-memory:
     if: ${{ inputs.model_memory }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -37,20 +59,40 @@ jobs:
       - name: Download, compile and measure the model
         env:
           PACK: ${{ inputs.model_memory }}
+          FUNCTION: ${{ inputs.model_function }}
         run: |
+          sw_vers
           python3 ci/models/fetch_pack.py "$PACK" "$RUNNER_TEMP/pack"
           swiftc -O ci/models/measure_model.swift -o "$RUNNER_TEMP/measure"
           for package in "$RUNNER_TEMP"/pack/*.mlpackage; do
             xcrun coremlcompiler compile "$package" "$RUNNER_TEMP/compiled" >/dev/null
             for units in cpu gpu all; do
-              perl -e 'alarm 600; exec @ARGV' "$RUNNER_TEMP/measure" "$RUNNER_TEMP/compiled/$(basename "$package" .mlpackage).mlmodelc" "$units" \
+              perl -e 'alarm 600; exec @ARGV' "$RUNNER_TEMP/measure" "$RUNNER_TEMP/compiled/$(basename "$package" .mlpackage).mlmodelc" "$units" 1 ${FUNCTION:+"$FUNCTION"} \
                 || echo "MEASURE $units ended with $?"
             done
           done
+  model-install:
+    if: ${{ inputs.model_install }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select an available iPhone simulator
+        run: python3 ci/select_ios_simulator.py
+      - name: Install the published model
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -project StreetRoam.xcodeproj -scheme StreetRoam -configuration Debug \
+            -destination "platform=iOS Simulator,id=$ROAM_SIM_UDID" -derivedDataPath "$RUNNER_TEMP/sim-build" \
+            -parallel-testing-enabled NO 'OTHER_SWIFT_FLAGS=$(inherited) -D STREETROAM_MODEL_INSTALL' \
+            -only-testing:StreetRoamTests/ModelInstallTests test
   xcode:
-    if: ${{ !inputs.model_memory }}
-    runs-on: macos-15
-    timeout-minutes: ${{ inputs.signed_archive_follows && 40 || 60 }}
+    if: ${{ !inputs.model_memory && !inputs.model_install }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: ${{ inputs.signed_archive_follows && 80 || 90 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,7 +104,7 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks
       - name: Build Release for iPhone
-        if: ${{ !inputs.signed_archive_follows }}
+        if: ${{ !inputs.signed_archive_follows && !inputs.only }}
         run: |
           set -o pipefail
           xcodebuild -project StreetRoam.xcodeproj -scheme StreetRoam \
@@ -76,10 +118,12 @@ jobs:
           INTERNAL_TESTFLIGHT: ${{ inputs.signed_archive_follows || false }}
           STORE_MEDIA: ${{ inputs.store_media || false }}
           LANGUAGE_SCREENS: ${{ inputs.language_screens || false }}
+          ONLY: ${{ inputs.only }}
           PRIVATE_LOG: ${{ github.event.repository.private }}
         run: |
           set -o pipefail
           test_args=(-parallel-testing-enabled NO)
+          for one in $ONLY; do test_args+=("-only-testing:$one"); done
           flags=''
           if [[ "$LANGUAGE_SCREENS" == "true" ]]; then
             flags+=' -D STREETROAM_LANGUAGE_SCREENS'
@@ -107,6 +151,7 @@ jobs:
           path: ${{ runner.temp }}/streetroam-store-media/*.png
           retention-days: 7
           if-no-files-found: error
+      # Holds pictures of every page: not on a public repository, where anyone can download it.
       - name: Save Xcode logs and test report
         if: always() && github.event.repository.private
         uses: actions/upload-artifact@v4

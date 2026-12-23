@@ -325,6 +325,21 @@ final class PostcardTests: XCTestCase {
         XCTAssertEqual(PostcardStore(directory: folder).cards.first?.location, GeoPoint(latitude: 31.21, longitude: 121.44))
     }
 
+    func testAPlaceNameTheAppFilledInNeverAsksForAMapUpdate() throws {
+        let store = PostcardStore(directory: folder)
+        var card = try store.add(art: street(), location: GeoPoint(latitude: 35.7, longitude: 139.56))
+        card.place = "中町"
+        card.placeSource = .auto
+        let stamp = card.mapStamp
+        card.place = "武蔵野市 中町1丁目"
+        XCTAssertFalse(card.differs(fromMapStamp: stamp), "the app looked the name up again")
+        card.placeSource = .manual
+        XCTAssertTrue(card.differs(fromMapStamp: stamp), "the person wrote another place")
+        card.placeSource = .auto
+        card.message = "雨停了"
+        XCTAssertTrue(card.differs(fromMapStamp: stamp), "the person wrote other words")
+    }
+
     func testPlaceNamesSayCityDistrictAndStreetButNeverTheHouse() {
         func name(_ name: String?, _ street: String?, _ district: String?, _ city: String?, _ region: String? = nil) -> String? {
             PlaceFinder.detailedName(name: name, thoroughfare: street, subLocality: district, locality: city, administrativeArea: region)
@@ -566,6 +581,98 @@ final class PostcardTests: XCTestCase {
         XCTAssertEqual(model.store.cards.count, 1)
         XCTAssertEqual(draft.card.serial, 1)
         XCTAssertNotNil(draft.lineArt)
+    }
+
+    /// Answers only when it is told to, like Vision on a phone that is slow to start it.
+    private final class SlowFinder: @unchecked Sendable {
+        private let gate = DispatchSemaphore(value: 0)
+        let answer = FocusPoint(x: 0.2, y: 0.8)
+        func find() -> FocusPoint? { gate.wait(); return answer }
+        func finish() { gate.signal() }
+    }
+
+    private struct SlowWriter: MessageWriting {
+        let gate: DispatchSemaphore
+        func message(for photo: CGImage) -> String? { gate.wait(); return "慢慢写好的一句话。" }
+    }
+
+    private func slowModel(_ finder: SlowFinder, writer: SlowWriter?) -> AppModel {
+        let model = AppModel(store: PostcardStore(directory: folder),
+                             signature: SignatureStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, directory: folder),
+                             renderer: EchoRenderer(), messageWriter: writer)
+        model.subjectFinder = { _ in finder.find() }
+        return model
+    }
+
+    private func opened(_ model: AppModel) async throws -> PostcardDraft? {
+        for _ in 0 ..< 200 {
+            if case .postcard(let draft) = model.phase { return draft }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return nil
+    }
+
+    private func wait(_ ready: () -> Bool) async throws {
+        for _ in 0 ..< 200 where !ready() { try await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    func testAPostcardIsSavedAndOpensBeforeItsSubjectAndWordsAreFound() async throws {
+        let finder = SlowFinder(), gate = DispatchSemaphore(value: 0)
+        let model = slowModel(finder, writer: SlowWriter(gate: gate))
+        model.develop(try street())
+        // Neither has answered, and neither will until it is told to.
+        let first = try await opened(model)
+        let draft = try XCTUnwrap(first, "the postcard waited for them")
+        XCTAssertNil(draft.card.focus)
+        XCTAssertEqual(draft.card.message, "")
+        XCTAssertEqual(PostcardStore(directory: folder).cards.map(\.id), [draft.card.id], "it is on disk already")
+        XCTAssertTrue(PendingShots(directory: folder.appendingPathComponent("Pending")).all().isEmpty)
+
+        finder.finish()
+        gate.signal()
+        try await wait { model.store.cards.first?.focus != nil && model.store.cards.first?.message != "" }
+        let card = try XCTUnwrap(model.store.cards.first)
+        XCTAssertEqual(card.focus, finder.answer)
+        XCTAssertEqual(card.suggestedFocus, finder.answer)
+        XCTAssertEqual(card.message, "慢慢写好的一句话。")
+        XCTAssertEqual(card.messageSource, .auto)
+        guard case .postcard(let shown) = model.phase else { return XCTFail("the open postcard closed") }
+        XCTAssertEqual(shown.card, card, "the open postcard shows it too")
+        XCTAssertEqual(PostcardStore(directory: folder).cards.first?.focus, finder.answer)
+    }
+
+    func testALateSubjectLeavesWhatThePersonChose() async throws {
+        let finder = SlowFinder(), gate = DispatchSemaphore(value: 0)
+        let model = slowModel(finder, writer: SlowWriter(gate: gate))
+        model.develop(try street())
+        let first = try await opened(model)
+        var card = try XCTUnwrap(first).card
+        card.focus = .middle
+        card.message = "我自己写的"
+        card.messageSource = .manual
+        model.update(card)
+        finder.finish()
+        gate.signal()
+        try await wait { model.store.cards.first?.suggestedFocus != nil }
+        // Room for the words to arrive as well.
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(model.store.cards.first?.suggestedFocus, finder.answer, "AI 推荐 still offers it")
+        XCTAssertEqual(model.store.cards.first?.focus, .middle)
+        XCTAssertEqual(model.store.cards.first?.message, "我自己写的")
+    }
+
+    func testACardBeingSharedIsNotChangedByALateSubject() async throws {
+        let finder = SlowFinder()
+        let model = slowModel(finder, writer: nil)
+        model.develop(try street())
+        let first = try await opened(model)
+        let card = try XCTUnwrap(first).card
+        model.settle(card)
+        finder.finish()
+        try await wait { model.store.cards.first?.suggestedFocus != nil }
+        XCTAssertNotNil(model.store.cards.first?.suggestedFocus)
+        XCTAssertNil(model.store.cards.first?.focus)
+        XCTAssertEqual(model.store.cards.first?.mapStamp, card.mapStamp, "the copy on the map is still up to date")
     }
 
     func testNewPostcardGetsTheWrittenDefaultMessage() async throws {
