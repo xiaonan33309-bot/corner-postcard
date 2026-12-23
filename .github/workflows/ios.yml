@@ -22,7 +22,7 @@ on:
         type: string
         default: macos-15
       only:
-        description: Only run these tests, for example StreetRoamTests/ModelPackTests (to try a fix of a failed test)
+        description: Only run these tests (separated by spaces), for example StreetRoamTests/ModelPackTests (to try a fix of a failed test)
         type: string
         default: ''
       model_function:
@@ -123,7 +123,7 @@ jobs:
         run: |
           set -o pipefail
           test_args=(-parallel-testing-enabled NO)
-          if [[ -n "$ONLY" ]]; then test_args+=("-only-testing:$ONLY"); fi
+          for one in $ONLY; do test_args+=("-only-testing:$one"); done
           flags=''
           if [[ "$LANGUAGE_SCREENS" == "true" ]]; then
             flags+=' -D STREETROAM_LANGUAGE_SCREENS'

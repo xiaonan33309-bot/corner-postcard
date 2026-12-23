@@ -410,7 +410,7 @@ final class StreetRoamUITests: XCTestCase {
         XCTAssertTrue(app.buttons["删除，并从地图撤回"].waitForExistence(timeout: 5))
         sleep(1)
         keepScreenshot(app, named: "delete-published-ui.png")
-        app.buttons["删除，并从地图撤回"].tap()
+        app.buttons["删除，并从地图撤回"].firstMatch.tap()
         let undo = app.buttons["undo"].firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
         undo.tap()
@@ -522,7 +522,7 @@ final class StreetRoamUITests: XCTestCase {
         XCTAssertTrue(app.buttons["compose"].waitForExistence(timeout: 90), "the second try becomes a postcard")
         // 这次不放 leaves it on the phone and goes on to the map; the card there can still be put up later.
         app.buttons["back-home"].tap()
-        XCTAssertTrue(app.buttons["prompt-skip"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["prompt-skip"].waitForExistence(timeout: 5), app.debugDescription)
         app.buttons["prompt-skip"].tap()
         XCTAssertTrue(app.buttons["open-camera"].waitForExistence(timeout: 10))
         app.buttons["album-open"].tap()
@@ -533,7 +533,7 @@ final class StreetRoamUITests: XCTestCase {
         // Deleting asks, and can be undone.
         app.buttons["viewer-delete"].tap()
         XCTAssertTrue(app.buttons["delete-confirm"].waitForExistence(timeout: 5), "deleting asks first")
-        app.buttons["delete-confirm"].tap()
+        app.buttons["delete-confirm"].firstMatch.tap()
         XCTAssertTrue(app.buttons["undo"].firstMatch.waitForExistence(timeout: 5))
     }
 
@@ -623,7 +623,7 @@ final class StreetRoamUITests: XCTestCase {
         keepScreenshot(app, named: "mine-published-ui.png")
         withdraw.tap()
         XCTAssertTrue(app.buttons["withdraw-confirm"].waitForExistence(timeout: 5), "taking it off asks first")
-        app.buttons["withdraw-confirm"].tap()
+        app.buttons["withdraw-confirm"].firstMatch.tap()
         XCTAssertTrue(withdraw.waitForNonExistence(timeout: 20))
     }
 
