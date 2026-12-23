@@ -18,6 +18,8 @@ final class ModelLibrary: @unchecked Sendable {
         case missingFile(String)
         case wrongFeatures(String)
         case notEnoughMemory
+        /// A model that would not load, with the step and Core ML's own words.
+        case unusable(String)
 
         var errorDescription: String? {
             if case .notEnoughMemory = self { return String(localized: "这台 iPhone 的内存不够运行新模型，会继续用原来的模型。") }
@@ -69,12 +71,20 @@ final class ModelLibrary: @unchecked Sendable {
         root.appendingPathComponent(packID, isDirectory: true).appendingPathComponent("v\(version)", isDirectory: true)
     }
 
-    /// Compiles and checks the downloaded files in `staging` (laid out as the manifest's paths), then puts the
-    /// pack in use. Nothing changes if any model fails to compile, load or match the feature names the app needs.
-    func install(_ pack: ModelManifest.Pack, from staging: URL) async throws {
+    /// What installing a pack goes through, for a progress bar that follows the steps really finished: Core ML says
+    /// nothing while it works on one.
+    enum InstallStep: Int, CaseIterable, Sendable {
+        case checking, compiling, preparing, preparingPortraits
+    }
+
+    /// Compiles the downloaded files in `staging` (laid out as the manifest's paths) to the pack's final folder. This
+    /// needs only the processor, so it also works while the app is in the background. Done once: a later try finds it.
+    func build(_ pack: ModelManifest.Pack, from staging: URL) async throws {
         guard let spec = ModelCatalog.pack(pack.id) else { throw InstallError.missingFile(pack.id) }
         let manager = FileManager.default
         let target = folder(pack.id, pack.version)
+        // It is moved there complete, below.
+        if manager.fileExists(atPath: target.path) { return }
         let building = root.appendingPathComponent(".building-\(pack.id)-\(pack.version)", isDirectory: true)
         try? manager.removeItem(at: building)
         try manager.createDirectory(at: building, withIntermediateDirectories: true)
@@ -84,38 +94,70 @@ final class ModelLibrary: @unchecked Sendable {
             guard manager.fileExists(atPath: source.path) else { throw InstallError.missingFile(item.file) }
             let destination = building.appendingPathComponent(item.installedName)
             if item.isModel {
+                DiagnosticLog.write("compiling \(item.file)")
                 let compiled = try await MLModel.compileModel(at: source)
                 defer { try? manager.removeItem(at: compiled) }
-                // A large one is checked where it will stay, below.
+                // A large one is checked where it will stay, in `install`.
                 if spec.minimumMemory == 0 { try Self.check(compiled, item: item) }
                 try manager.moveItem(at: compiled, to: destination)
             } else {
                 try manager.copyItem(at: source, to: destination)
             }
         }
-        try? manager.removeItem(at: target)
         try manager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         try manager.moveItem(at: building, to: target)
+    }
+
+    /// Builds the pack if that is still to do, prepares a large model for this iPhone and puts the pack in use.
+    /// Nothing changes if any model fails to compile, load or match the feature names the app needs. The person goes
+    /// on using the app meanwhile: `whenQuiet` returns when a large model may be prepared, and is asked again before
+    /// each step.
+    func install(_ pack: ModelManifest.Pack, from staging: URL, step: @Sendable (InstallStep) async -> Void = { _ in },
+                 whenQuiet: @Sendable () async throws -> Void = {}) async throws {
+        guard let spec = ModelCatalog.pack(pack.id) else { throw InstallError.missingFile(pack.id) }
+        await step(.compiling)
+        try await build(pack, from: staging)
+        let target = folder(pack.id, pack.version)
+        var pack = pack
         if spec.minimumMemory > 0 {
+            var params = pack.params ?? [:]
             do {
-                try Self.makeRoom(for: pack.size)
-                // If iOS closes the app during this, the version is not tried again (ModelTrial).
-                let trial = ModelTrial.Watch(pack.id, pack.version)
-                defer { trial.stop() }
-                for item in spec.items where item.isModel {
+                for var item in spec.items where item.isModel {
+                    if pack.interface == PortraitPass.oneFunctionInterface { item.inputs.append(PortraitPass.input) }
                     let compiled = target.appendingPathComponent(item.installedName)
-                    let configuration = MLModelConfiguration()
-                    configuration.computeUnits = .all
-                    try Self.prepare(compiled, item: item, configuration: configuration)
+                    await step(.preparing)
+                    let usesNeuralEngine = try await Self.prepareWhereItRuns(compiled, item: item, of: pack, whenQuiet: whenQuiet) { units in
+                        let configuration = MLModelConfiguration()
+                        configuration.computeUnits = units
+                        return configuration
+                    }
+                    if !usesNeuralEngine { params[Self.drawerWithoutNeuralEngine] = 1 }
                     // One after the other, so the two functions are never in memory together.
-                    if #available(iOS 18.0, *), PortraitPass.isAvailable(params: pack.params ?? [:]) {
-                        try Self.prepare(compiled, item: item, configuration: PortraitPass.configuration())
+                    if #available(iOS 18.0, *), PortraitPass.isAvailable(params: params),
+                       pack.interface != PortraitPass.oneFunctionInterface {
+                        await step(.preparingPortraits)
+                        do {
+                            let usesNeuralEngine = try await Self.prepareWhereItRuns(compiled, item: item, of: pack, whenQuiet: whenQuiet) {
+                                PortraitPass.configuration(units: $0)
+                            }
+                            if !usesNeuralEngine { params[Self.portraitsWithoutNeuralEngine] = 1 }
+                        } catch is CancellationError {
+                            throw CancellationError()
+                        } catch {
+                            // The drawer itself works: this version draws without the portrait function here,
+                            // rather than trying for a minute at every photo of a person.
+                            params["portrait"] = 0
+                            DiagnosticLog.write("installed without portraits: \(DiagnosticLog.describe(error))")
+                            DiagnosticReport.failed("portrait")
+                        }
                     }
                 }
             } catch {
-                try? manager.removeItem(at: target)
+                // Too little memory says nothing about the compiled model; anything else compiles it afresh next time.
+                if case InstallError.notEnoughMemory = error {} else { try? FileManager.default.removeItem(at: target) }
                 throw error
             }
+            pack.params = params
         }
         var root = self.root
         var values = URLResourceValues()
@@ -123,6 +165,7 @@ final class ModelLibrary: @unchecked Sendable {
         try? root.setResourceValues(values)
 
         try commit(pack)
+        DiagnosticLog.write("installed \(pack.id)-\(pack.version)")
         await MainActor.run { NotificationCenter.default.post(name: .modelsDidChange, object: self) }
     }
 
@@ -199,6 +242,9 @@ final class ModelLibrary: @unchecked Sendable {
             let keep = ModelUpdatePlanner.usesDownload(spec, installed: state) ? state.packs[name].map { "v\($0.version)" } : nil
             for version in (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
             where version.lastPathComponent != keep {
+                // Compiled already and still to be prepared: its download is there too.
+                let download = root.appendingPathComponent(".download-\(name)-\(version.lastPathComponent.dropFirst())")
+                if manager.fileExists(atPath: download.path) { continue }
                 try? manager.removeItem(at: version)
             }
         }
@@ -206,12 +252,13 @@ final class ModelLibrary: @unchecked Sendable {
 
     /// A large model is loaded only when this iPhone can spare the memory. The tiled one-step drawer (animeturbo v2,
     /// 665 MB) measured 0.53 GB at its peak on a Mac (CPU and GPU; Neural Engine memory is not visible there, and
-    /// palettised weights may unpack to about 1.9 GB on it), so 4x the download (about 2.7 GB) leaves a wide margin.
+    /// palettised weights may unpack to about 1.9 GB on it), so 4x the download leaves a wide margin. Version 3 is
+    /// larger only by its portrait weights, and one function is loaded at a time: it needs no more than version 2.
     private static func makeRoom(for size: Int64) throws {
         LoadedModels.releaseAll()
         // 0 where iOS sets no limit, such as the simulator.
         let available = Int64(os_proc_available_memory())
-        if available > 0, available < size * 4 { throw InstallError.notEnoughMemory }
+        if available > 0, available < min(size * 4, 2_660_000_000) { throw InstallError.notEnoughMemory }
     }
 
     /// The compiled model loads and has every feature the app's code uses.
@@ -229,6 +276,86 @@ final class ModelLibrary: @unchecked Sendable {
         return model
     }
 
+    /// Kept with the installed pack: the function runs on the graphics chip and the processor only on this iPhone.
+    static let drawerWithoutNeuralEngine = "drawerWithoutNeuralEngine"
+    static let portraitsWithoutNeuralEngine = "portraitsWithoutNeuralEngine"
+
+    static func units(_ params: [String: Double], withoutNeuralEngine key: String) -> MLComputeUnits {
+        params[key] == 1 ? .cpuAndGPU : .all
+    }
+
+    /// Prepares with every chip, and without the Neural Engine when Core ML cannot build the model for that. Returns
+    /// whether the Neural Engine may be used.
+    private static func prepareWhereItRuns(_ compiled: URL, item: ModelPack.Item, of pack: ModelManifest.Pack,
+                                           whenQuiet: @Sendable () async throws -> Void,
+                                           configuration: @escaping @Sendable (MLComputeUnits) -> MLModelConfiguration) async throws -> Bool {
+        do {
+            try await prepare(compiled, item: item, of: pack, whenQuiet: whenQuiet) { configuration(.all) }
+            return true
+        } catch InstallError.unusable(let first) {
+            DiagnosticLog.write("without the Neural Engine now, after: \(first)")
+            do {
+                try await prepare(compiled, item: item, of: pack, whenQuiet: whenQuiet) { configuration(.cpuAndGPU) }
+                return false
+            } catch InstallError.unusable(let second) {
+                throw InstallError.unusable("all: \(first)\nGPU: \(second)")
+            }
+        }
+    }
+
+    /// One preparation step: when the app is quiet, alone, and with room for it. iOS stops the drawing hardware when
+    /// the person leaves the app, which says nothing about the model: the step is then done again when they are back.
+    private static func prepare(_ compiled: URL, item: ModelPack.Item, of pack: ModelManifest.Pack,
+                                whenQuiet: @Sendable () async throws -> Void,
+                                configuration: @escaping @Sendable () -> MLModelConfiguration) async throws {
+        var interruptions = 0
+        while true {
+            try await whenQuiet()
+            let away = Away()
+            do {
+                return try await ModelGate.shared.run {
+                    try makeRoom(for: pack.size)
+                    // If iOS closes the app during this, the version is not tried again (ModelTrial).
+                    let trial = ModelTrial.Watch(pack.id, pack.version)
+                    defer { trial.stop() }
+                    let settings = configuration()
+                    var name = item.file
+                    if #available(iOS 18.0, *), let function = settings.functionName { name += "#" + function }
+                    let start = Date()
+                    DiagnosticLog.write("preparing \(name) units \(settings.computeUnits.rawValue), \(os_proc_available_memory() / 1_000_000) MB free")
+                    try prepare(compiled, item: item, configuration: settings)
+                    DiagnosticLog.write("prepared \(name) in \(Int(Date().timeIntervalSince(start))) s, \(os_proc_available_memory() / 1_000_000) MB free")
+                }
+            } catch let error as InstallError {
+                throw error
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                interruptions += 1
+                if away.happened, interruptions < 5 { continue }
+                throw InstallError.unusable(DiagnosticLog.describe(error))
+            }
+        }
+    }
+
+    /// Whether the person left the app since this was made.
+    private final class Away: @unchecked Sendable {
+        private let lock = NSLock()
+        private var left = false
+        private var observer: NSObjectProtocol?
+
+        init() {
+            observer = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                                              object: nil, queue: nil) { [weak self] _ in
+                self?.lock.withLock { self?.left = true }
+            }
+        }
+
+        deinit { observer.map(NotificationCenter.default.removeObserver) }
+
+        var happened: Bool { lock.withLock { left } }
+    }
+
     /// Checks a large model and draws one blank picture with it. The first load and the first drawing prepare a model
     /// for this iPhone's hardware, which takes up to a minute. iOS keeps the result for the place the file is at, so
     /// this happens in its final folder and with the settings the drawing uses: under 正在安装, not in the first photo.
@@ -237,6 +364,10 @@ final class ModelLibrary: @unchecked Sendable {
             let model = try check(compiled, item: item, configuration: configuration)
             var blank: [String: MLFeatureValue] = [:]
             for (name, input) in model.modelDescription.inputDescriptionsByName {
+                if name == PortraitPass.input, let value = try PortraitPass.value(false, for: model) {
+                    blank[name] = value
+                    continue
+                }
                 guard let image = input.imageConstraint else { return }
                 var buffer: CVPixelBuffer?
                 CVPixelBufferCreate(nil, image.pixelsWide, image.pixelsHigh, image.pixelFormatType,
@@ -277,6 +408,9 @@ enum ModelTrial {
             ModelTrial.end()
         }
     }
+
+    /// What was being prepared when the app was closed on screen; asked before `broken`, which forgets it.
+    static func running(defaults: UserDefaults = .standard) -> String? { defaults.string(forKey: runningKey) }
 
     private static let runningKey = "models.trying"
     private static let brokenKey = "models.closedTheApp"

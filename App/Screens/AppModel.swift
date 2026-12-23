@@ -30,6 +30,13 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.async { self.objectWillChange.send() }
         }
     }
+    /// At the camera or waiting for a drawing: nothing may lie over the picture or take the memory it needs.
+    var isOccupied: Bool {
+        switch phase {
+        case .camera, .developing: return true
+        case .home, .postcard: return false
+        }
+    }
     @Published private(set) var progress: Double = 0
     @Published var error: String? { didSet { if error == nil { errorNeedsSettings = false } } }
     /// The error is a permission the person can switch on: the alert offers the way there.
@@ -137,7 +144,8 @@ final class AppModel: ObservableObject {
                     await Task.detached(priority: .userInitiated) { try? shots.keep(shot, photo: photo, original: original) }.value
                 }
                 let art = try await withTaskCancellationHandler {
-                    try await renderer.render(photo, progress: report)
+                    // Not while a downloaded model is being prepared: both together need too much memory.
+                    try await ModelGate.shared.run { try await renderer.render(photo, progress: report) }
                 } onCancel: {
                     message.cancel()
                     subject.cancel()

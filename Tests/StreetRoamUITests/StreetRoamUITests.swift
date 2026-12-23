@@ -646,6 +646,55 @@ final class StreetRoamUITests: XCTestCase {
         XCTAssertTrue(app.buttons["welcome-start"].waitForExistence(timeout: 10))
     }
 
+    /// A model update asks once on the map; under way it leaves the map alone and shows its progress in the settings.
+    @MainActor
+    func testAModelUpdateStaysOutOfTheWay() throws {
+        var app = launch("-model-offer")
+        passWelcome(app)
+        XCTAssertTrue(app.buttons["model-update-now"].waitForExistence(timeout: 10))
+        sleep(1)
+        keepScreenshot(app, named: "model-offer-ui.png")
+        app.buttons["model-update-later"].tap()
+        XCTAssertTrue(app.buttons["model-update-now"].waitForNonExistence(timeout: 5))
+        app.terminate()
+
+        app = launch("-model-updating")
+        passWelcome(app)
+        let banner = app.descendants(matching: .any)["model-update-banner"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        usleep(700_000)
+        keepScreenshot(app, named: "model-banner-ui.png")
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 10), "the notice goes by itself")
+        XCTAssertFalse(app.buttons["model-update-pause"].exists, "no progress card over the map")
+        app.buttons["mine"].tap()
+        let settings = app.buttons["settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        for _ in 0..<6 where !settings.isHittable { app.swipeUp() }
+        settings.tap()
+        let models = app.buttons["models"]
+        XCTAssertTrue(models.waitForExistence(timeout: 5))
+        XCTAssertTrue(models.label.contains("42"), models.label)
+        sleep(1)
+        keepScreenshot(app, named: "model-progress-ui.png")
+        models.tap()
+        XCTAssertTrue(app.buttons["model-update-pause"].waitForExistence(timeout: 5))
+        keepScreenshot(app, named: "model-progress-sheet-ui.png")
+        app.terminate()
+
+        app = launch("-model-installing")
+        passWelcome(app)
+        app.buttons["mine"].tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        for _ in 0..<6 where !settings.isHittable { app.swipeUp() }
+        settings.tap()
+        XCTAssertTrue(models.waitForExistence(timeout: 5))
+        XCTAssertTrue(models.label.contains("3/4"), models.label)
+        models.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["model-install-progress"].waitForExistence(timeout: 5))
+        sleep(1)
+        keepScreenshot(app, named: "model-installing-ui.png")
+    }
+
     /// Swiping from the left edge goes back, as on every other iPhone screen.
     @MainActor
     func testSwipingFromTheLeftEdgeGoesBack() throws {

@@ -325,6 +325,21 @@ final class PostcardTests: XCTestCase {
         XCTAssertEqual(PostcardStore(directory: folder).cards.first?.location, GeoPoint(latitude: 31.21, longitude: 121.44))
     }
 
+    func testAPlaceNameTheAppFilledInNeverAsksForAMapUpdate() throws {
+        let store = PostcardStore(directory: folder)
+        var card = try store.add(art: street(), location: GeoPoint(latitude: 35.7, longitude: 139.56))
+        card.place = "中町"
+        card.placeSource = .auto
+        let stamp = card.mapStamp
+        card.place = "武蔵野市 中町1丁目"
+        XCTAssertFalse(card.differs(fromMapStamp: stamp), "the app looked the name up again")
+        card.placeSource = .manual
+        XCTAssertTrue(card.differs(fromMapStamp: stamp), "the person wrote another place")
+        card.placeSource = .auto
+        card.message = "雨停了"
+        XCTAssertTrue(card.differs(fromMapStamp: stamp), "the person wrote other words")
+    }
+
     func testPlaceNamesSayCityDistrictAndStreetButNeverTheHouse() {
         func name(_ name: String?, _ street: String?, _ district: String?, _ city: String?, _ region: String? = nil) -> String? {
             PlaceFinder.detailedName(name: name, thoroughfare: street, subLocality: district, locality: city, administrativeArea: region)

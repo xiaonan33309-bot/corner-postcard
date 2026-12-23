@@ -16,7 +16,8 @@ struct CornerPostcardApp: App {
                 let defaults = Self.testDefaults
                 RootView(model: Self.launchModel(folder: folder, defaults: defaults), checksForModels: false,
                          travellers: TravellerStore(defaults: defaults, usesSystemStores: false),
-                         map: SharedMapModel(service: PreviewMapService(directory: folder), defaults: defaults))
+                         map: SharedMapModel(service: PreviewMapService(directory: folder), defaults: defaults),
+                         updater: Self.launchUpdater(defaults: defaults))
             } else {
                 RootView()
             }
@@ -36,6 +37,25 @@ struct CornerPostcardApp: App {
         // The first drawing fails, to walk through what the person sees then.
         if ProcessInfo.processInfo.arguments.contains("-fail-first-drawing") { model.renderer = FailsOnce(next: model.renderer) }
         return model
+    }
+
+    /// The screens of a model update, without a download.
+    @MainActor
+    private static func launchUpdater(defaults: UserDefaults) -> ModelUpdater {
+        let updater = ModelUpdater(defaults: defaults)
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-model-updating") {
+            updater.stage(.downloading(received: 300_000_000, total: 698_200_000), notice: .downloaded)
+        } else if arguments.contains("-model-installing") {
+            updater.stage(.installing(step: 2, of: 4), notice: .installed)
+        } else if arguments.contains("-model-offer") {
+            let file = ModelManifest.File(path: "AnimeTurbo.mlpackage/weight.bin", url: "", size: 698_200_000, sha256: "")
+            let pack = ModelManifest.Pack(id: "animeturbo", version: 99, interface: 2, minAppBuild: nil, notes: nil, params: nil, files: [file])
+            updater.stage(.offering([ModelUpdate(pack: pack, current: 0)]))
+        }
+        #endif
+        return updater
     }
 
     private actor FailsOnce: AnimeRendering {

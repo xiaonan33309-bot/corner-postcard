@@ -11,6 +11,18 @@ on:
         description: Only measure what a published model pack costs in memory (its id, for example animeturbo)
         type: string
         default: ''
+      model_install:
+        description: Only install the published one-step drawer in a simulator
+        type: boolean
+        default: false
+      model_runner:
+        description: Runner for model_memory (xcode-27 has macOS 27, whose Core ML is that of iOS 27)
+        type: string
+        default: macos-15
+      model_function:
+        description: With model_memory, the function of a multifunction package to load (default function otherwise)
+        type: string
+        default: ''
   workflow_call:
     inputs:
       signed_archive_follows:
@@ -28,7 +40,7 @@ permissions:
 jobs:
   model-memory:
     if: ${{ inputs.model_memory }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.model_runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -37,18 +49,38 @@ jobs:
       - name: Download, compile and measure the model
         env:
           PACK: ${{ inputs.model_memory }}
+          FUNCTION: ${{ inputs.model_function }}
         run: |
+          sw_vers
           python3 ci/models/fetch_pack.py "$PACK" "$RUNNER_TEMP/pack"
           swiftc -O ci/models/measure_model.swift -o "$RUNNER_TEMP/measure"
           for package in "$RUNNER_TEMP"/pack/*.mlpackage; do
             xcrun coremlcompiler compile "$package" "$RUNNER_TEMP/compiled" >/dev/null
             for units in cpu gpu all; do
-              perl -e 'alarm 600; exec @ARGV' "$RUNNER_TEMP/measure" "$RUNNER_TEMP/compiled/$(basename "$package" .mlpackage).mlmodelc" "$units" \
+              perl -e 'alarm 600; exec @ARGV' "$RUNNER_TEMP/measure" "$RUNNER_TEMP/compiled/$(basename "$package" .mlpackage).mlmodelc" "$units" 1 ${FUNCTION:+"$FUNCTION"} \
                 || echo "MEASURE $units ended with $?"
             done
           done
+  model-install:
+    if: ${{ inputs.model_install }}
+    runs-on: ${{ inputs.model_runner || 'macos-15' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select an available iPhone simulator
+        run: python3 ci/select_ios_simulator.py
+      - name: Install the published model
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -project StreetRoam.xcodeproj -scheme StreetRoam -configuration Debug \
+            -destination "platform=iOS Simulator,id=$ROAM_SIM_UDID" -derivedDataPath "$RUNNER_TEMP/sim-build" \
+            -parallel-testing-enabled NO 'OTHER_SWIFT_FLAGS=$(inherited) -D STREETROAM_MODEL_INSTALL' \
+            -only-testing:StreetRoamTests/ModelInstallTests test
   xcode:
-    if: ${{ !inputs.model_memory }}
+    if: ${{ !inputs.model_memory && !inputs.model_install }}
     runs-on: macos-15
     timeout-minutes: ${{ inputs.signed_archive_follows && 40 || 60 }}
     steps:
@@ -107,6 +139,7 @@ jobs:
           path: ${{ runner.temp }}/streetroam-store-media/*.png
           retention-days: 7
           if-no-files-found: error
+      # Holds pictures of every page: not on a public repository, where anyone can download it.
       - name: Save Xcode logs and test report
         if: always() && github.event.repository.private
         uses: actions/upload-artifact@v4

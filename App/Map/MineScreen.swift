@@ -161,7 +161,7 @@ struct MineScreen: View {
                     row("square.and.arrow.up", "分享旅人证") { Task { await shareCard() } }
                         .accessibilityIdentifier("share-card")
                     Divider().padding(.leading, 58)
-                    row("sparkles", "AI 模型") { showingModels = true }
+                    row("sparkles", "AI 模型", detail: updater.progressText) { showingModels = true }
                         .accessibilityIdentifier("models")
                 }
                 .quietCard(radius: 18)
@@ -449,13 +449,17 @@ struct MineScreen: View {
         .quietCard(radius: 18)
     }
 
-    private func row(_ systemImage: String, _ title: LocalizedStringKey, tint: Color = Quiet.ink,
+    private func row(_ systemImage: String, _ title: LocalizedStringKey, detail: String? = nil, tint: Color = Quiet.ink,
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
                 QuietGlyph(systemImage: systemImage, size: 14, plate: 30, tint: tint == Quiet.ink ? Quiet.dusk : tint)
                 Text(title).font(Quiet.body(15)).foregroundStyle(tint).lineLimit(1)
                 Spacer()
+                if let detail {
+                    Text(verbatim: detail).font(Quiet.body(13).monospacedDigit()).foregroundStyle(Quiet.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .light)).foregroundStyle(Quiet.faint)
             }
             .padding(.horizontal, 14).frame(minHeight: 52)

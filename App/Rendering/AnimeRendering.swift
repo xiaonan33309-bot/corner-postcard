@@ -163,6 +163,9 @@ struct TurboRenderer: AnimeRendering {
     let lift: DarkLift.Numbers
     /// The pack also holds the `portrait` function (PortraitPass).
     let portrait: Bool
+    /// The chips each function was found to run on when it was installed.
+    let units: MLComputeUnits
+    let portraitUnits: MLComputeUnits
 
     init?(library: ModelLibrary = .shared, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
         guard memory >= ModelCatalog.animeTurbo.minimumMemory,
@@ -170,29 +173,37 @@ struct TurboRenderer: AnimeRendering {
         modelURL = url
         sharpenURL = library.url(for: BundledStudentRenderer.sharpenResource)
         lift = DarkLift.Numbers(library.params(ModelCatalog.animeTurbo.id))
-        portrait = PortraitPass.isAvailable(params: library.params(ModelCatalog.animeTurbo.id))
+        let params = library.params(ModelCatalog.animeTurbo.id)
+        portrait = PortraitPass.isAvailable(params: params)
+        units = ModelLibrary.units(params, withoutNeuralEngine: ModelLibrary.drawerWithoutNeuralEngine)
+        portraitUnits = ModelLibrary.units(params, withoutNeuralEngine: ModelLibrary.portraitsWithoutNeuralEngine)
         version = library.installedModels.packs[ModelCatalog.animeTurbo.id]?.version ?? 0
     }
 
     func render(_ image: CGImage, progress: @escaping @Sendable (Double) -> Void) async throws -> CGImage {
         let url = modelURL, sharpenURL = sharpenURL, lift = lift, portrait = portrait
+        let units = units, portraitUnits = portraitUnits
         let work = Task.detached(priority: .userInitiated) { () throws -> CGImage in
             progress(0.03)
             let configuration = MLModelConfiguration()
             configuration.computeUnits = .all
-            var scene: MLModel? = try LoadedModels.model(at: url, configuration: configuration)
+            let drawerConfiguration = MLModelConfiguration()
+            drawerConfiguration.computeUnits = units
+            var scene: MLModel? = try LoadedModels.model(at: url, configuration: drawerConfiguration)
             try Task.checkCancellation()
             let tile = TurboTiles.tile
             let canvas = TurboTiles.canvas(width: image.width, height: image.height)
             guard let photo = DarkLift.prepared(image, width: canvas.width, height: canvas.height, numbers: lift),
                   let small = DarkLift.prepared(image, width: tile, height: tile, numbers: lift)
             else { throw BundledStudentRenderer.RenderError.failed }
-            func draw(_ picture: CGImage, with model: MLModel?) throws -> [UInt8] {
+            func draw(_ picture: CGImage, with model: MLModel?, portrait: Bool = false) throws -> [UInt8] {
                 guard let model else { throw BundledStudentRenderer.RenderError.failed }
                 let input = try MLFeatureValue(cgImage: picture, pixelsWide: tile, pixelsHigh: tile,
                                                pixelFormatType: kCVPixelFormatType_32BGRA, options: nil)
+                var inputs = ["photo": input]
+                inputs[PortraitPass.input] = try PortraitPass.value(portrait, for: model)
                 let output = try autoreleasepool {
-                    try LoadedModels.predict(model, MLDictionaryFeatureProvider(dictionary: ["photo": input]))
+                    try LoadedModels.predict(model, MLDictionaryFeatureProvider(dictionary: inputs))
                 }
                 guard let buffer = output.featureValue(for: "anime")?.imageBufferValue,
                       let pixels = TurboTiles.bgra(buffer, width: tile, height: tile)
@@ -221,17 +232,23 @@ struct TurboRenderer: AnimeRendering {
             var drawnPixels = blend.finished(overview: overview)
             if !crops.isEmpty, #available(iOS 18.0, *) {
                 // Faces are redrawn by the portrait function; if it cannot be loaded or fails, they keep the tiles.
-                // Only one of the two functions is in memory at a time: on the Neural Engine the weights of each may
-                // unpack to about 1.9 GB, and both together would be more than an 8 GB iPhone allows an app.
-                scene = nil
-                LoadedModels.release(url)
-                defer { LoadedModels.release(url) }
-                let faceConfiguration = PortraitPass.configuration()
-                if let faceModel = try? LoadedModels.model(at: url, configuration: faceConfiguration) {
+                // A model that draws portraits itself just stays loaded. Otherwise only one of the two functions is in
+                // memory at a time: on the Neural Engine the weights of each may unpack to about 1.9 GB, and both
+                // together would be more than an 8 GB iPhone allows an app.
+                let builtIn = scene.map(PortraitPass.isBuiltIn) ?? false
+                var faceModel = scene
+                if !builtIn {
+                    faceModel = nil
+                    scene = nil
+                    LoadedModels.release(url)
+                    faceModel = try? LoadedModels.model(at: url, configuration: PortraitPass.configuration(units: portraitUnits))
+                }
+                defer { if !builtIn { LoadedModels.release(url) } }
+                if let faceModel {
                     var redrawn = drawnPixels
                     do {
                         try PortraitPass.apply(&redrawn, photo: photo, crops: crops) { cut in
-                            let pixels = try draw(cut, with: faceModel)
+                            let pixels = try draw(cut, with: faceModel, portrait: true)
                             done += 1
                             progress(0.05 + 0.8 * done / steps)
                             return pixels

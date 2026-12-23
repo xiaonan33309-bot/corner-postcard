@@ -66,9 +66,9 @@ jobs:
       - id: package
         name: Sign, export and verify
         env:
-          TEAM: ${{ vars.APPLE_TEAM_ID }}
-          CERT_SHA256: ${{ vars.STREETROAM_CERT_SHA256 }}
-          PROFILE_UUID: ${{ vars.STREETROAM_PROFILE_UUID }}
+          TEAM: ${{ vars.APPLE_TEAM_ID || '6W6C23DMBN' }}
+          CERT_SHA256: ${{ vars.STREETROAM_CERT_SHA256 || '4666B572634928D3EF8BD45DA2D402ACE2FFF45684ECBA64CFF7923FDA2C6D06' }}
+          PROFILE_UUID: ${{ vars.STREETROAM_PROFILE_UUID || '4a9af56e-95a4-400e-a3b7-87e7c6dfe9e2' }}
           BUILD: ${{ needs.number.outputs.build }}
           RELEASE_VERSION: ${{ inputs.version }}
           P12_B64: ${{ secrets.STREETROAM_DIST_P12_B64 }}

@@ -35,6 +35,10 @@ struct ModelPack: Sendable, Equatable {
     /// The oldest iOS major version the pack's files load on (0: any the app supports). The tiled one-step drawer
     /// is exported for iOS 18, which keeps its palettised weights compressed in memory.
     var minimumSystem = 0
+    /// Other interfaces the code can also drive, beside `interface`.
+    var alsoAccepts: Set<Int> = []
+
+    func accepts(_ interface: Int) -> Bool { interface == self.interface || alsoAccepts.contains(interface) }
 }
 
 enum ModelCatalog {
@@ -46,10 +50,12 @@ enum ModelCatalog {
     /// The one-step anime drawer (tools/anime-turbo: SD-Turbo + LoRA, pix2pix-turbo style, ~700 MB). Download
     /// only, for iPhones with 8 GB of RAM; it replaces the student there. Version 1 (interface 1) is out of use: its
     /// attention tables alone take 3 GB for one picture, on top of 1.9 GB of weights, so iOS closed the app while it
-    /// was being installed. Interface 2 is for a model that has been measured (ios.yml, model_memory) to fit.
+    /// was being installed. Interface 2 is for a model that has been measured (ios.yml, model_memory) to fit;
+    /// its portraits are a second function. Interface 3 draws both with one function, told which by the input
+    /// `portrait` (PortraitPass.input).
     static let animeTurbo = ModelPack(id: "animeturbo", bundledVersion: 0, interface: 2, items: [
         .init(file: "AnimeTurbo.mlpackage", inputs: ["photo"], outputs: ["anime"]),
-    ], minimumMemory: 7 << 30, testersFirst: true, minimumSystem: 18)
+    ], minimumMemory: 7 << 30, testersFirst: true, minimumSystem: 18, alsoAccepts: [3])
     static let sharpen = ModelPack(id: "sharpen", bundledVersion: 1, interface: 1, items: [
         .init(file: "AnimeSharpen.mlpackage", inputs: ["anime"], outputs: ["sharp"]),
     ])
@@ -152,7 +158,7 @@ enum ModelUpdatePlanner {
         guard manifest.schema <= ModelManifest.currentSchema else { return [] }
         var best: [String: ModelManifest.Pack] = [:]
         for pack in manifest.packs {
-            guard let spec = ModelCatalog.pack(pack.id), pack.interface == spec.interface, memory >= spec.minimumMemory,
+            guard let spec = ModelCatalog.pack(pack.id), spec.accepts(pack.interface), memory >= spec.minimumMemory,
                   system >= spec.minimumSystem, testing || !spec.testersFirst || pack.params?["appStore"] == 1,
                   (pack.minAppBuild ?? 0) <= appBuild, isValid(pack, for: spec) else { continue }
             if let other = best[pack.id], other.version >= pack.version { continue }
@@ -167,14 +173,14 @@ enum ModelUpdatePlanner {
 
     /// The version in use: the download when it is newer than the bundle and made for this interface.
     static func currentVersion(of spec: ModelPack, installed: InstalledModels) -> Int {
-        guard let entry = installed.packs[spec.id], entry.interface == spec.interface else { return spec.bundledVersion }
+        guard let entry = installed.packs[spec.id], spec.accepts(entry.interface) else { return spec.bundledVersion }
         return max(spec.bundledVersion, entry.version)
     }
 
     /// Whether a downloaded entry should be used instead of the bundle.
     static func usesDownload(_ spec: ModelPack, installed: InstalledModels) -> Bool {
         guard let entry = installed.packs[spec.id] else { return false }
-        return entry.interface == spec.interface && entry.version > spec.bundledVersion
+        return spec.accepts(entry.interface) && entry.version > spec.bundledVersion
     }
 
     /// Every file sits under one of the pack's items, has a safe relative path and a SHA-256, and every item

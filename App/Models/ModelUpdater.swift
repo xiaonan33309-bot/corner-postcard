@@ -1,7 +1,26 @@
 import CryptoKit
 import Foundation
 import Network
+import os
 import UIKit
+
+/// Time iOS gives the app to finish something after the person has left it, about half a minute.
+@MainActor
+private final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
 
 /// Checks for newer models when the app opens and, when the person agrees, downloads, verifies and installs
 /// them. Only the manifest and the model files are fetched; nothing about the person or their photos is sent.
@@ -12,7 +31,8 @@ final class ModelUpdater: ObservableObject {
         /// Newer models are ready to download; shown as a prompt on the album.
         case offering([ModelUpdate])
         case downloading(received: Int64, total: Int64)
-        case installing
+        /// The step under way, out of `of`.
+        case installing(step: Int, of: Int)
         case finished
         case failed(String)
     }
@@ -63,13 +83,44 @@ final class ModelUpdater: ObservableObject {
     /// The last download stopped because of the connection, not because of the files or the storage.
     private var lostConnection = false
     private var work: Task<Void, Never>?
+    /// Something to tell the person inside the app, when iOS may not show notifications.
+    @Published private(set) var notice: UpdateNotice?
+    /// What went wrong the last time, in technical words: for the log, and small on the card of a TestFlight build.
+    @Published private(set) var failureDetail: String?
+    /// Whether the person is doing something a notice or the preparation of a model must not disturb (the camera, a
+    /// drawing). Set by RootView.
+    var isBusy: () -> Bool = { false }
+    /// Asks once whether notifications may be shown.
+    var askPermission: () -> Void = UpdateNotice.askPermission
+    /// How often the installation of a version was begun without coming to an end: it goes on by itself only so often.
+    private var installs: [String: Int] {
+        get { (defaults.dictionary(forKey: Self.installsKey) as? [String: Int]) ?? [:] }
+        set { defaults.set(newValue, forKey: Self.installsKey) }
+    }
+    private static let installsKey = "models.installs"
+    static let maxInstalls = 3
+
+    /// The card on the map: only for a question or a failure the person has to know about. A lost connection goes on
+    /// by itself, and the rest is under 设置与帮助.
+    var needsAnswer: Bool {
+        switch state {
+        case .offering: return true
+        case .failed: return !lostConnection
+        default: return false
+        }
+    }
 
     init(library: ModelLibrary = .shared, manifestURL: URL = ModelUpdater.defaultManifestURL,
          session: URLSession? = nil, appBuild: Int? = nil, defaults: UserDefaults = .standard,
          downloads: ModelDownloads = .shared) {
         self.downloads = downloads
         self.defaults = defaults
+        let wasTrying = ModelTrial.running(defaults: defaults)
         broken = ModelTrial.broken(defaults: defaults)
+        if let wasTrying {
+            DiagnosticLog.write("the app was closed while preparing \(wasTrying)")
+            DiagnosticReport.failed("closed")
+        }
         self.library = library
         self.manifestURL = manifestURL
         if let session {
@@ -177,11 +228,29 @@ final class ModelUpdater: ObservableObject {
     /// Goes on with a download that failed, from where it stopped.
     func retry() {
         guard isFailed, !interrupted.isEmpty else { return }
+        for update in interrupted { installs[key(update)] = nil }
         state = .offering(interrupted)
         update()
     }
 
     var canRetry: Bool { isFailed && !interrupted.isEmpty }
+
+    /// Everything 重试 needs is on this iPhone already.
+    var keepsFiles: Bool { !interrupted.isEmpty && saved(interrupted) >= interrupted.reduce(0) { $0 + $1.pack.size } }
+
+    /// How the update is going, for the row under 设置与帮助.
+    var progressText: String? {
+        switch state {
+        case .downloading(let received, let total):
+            if waiting == .wifi { return String(localized: "等待 Wi-Fi") }
+            if waiting == .network { return String(localized: "等待网络") }
+            return (Double(received) / Double(max(total, 1))).formatted(.percent.precision(.fractionLength(0)).rounded(rule: .down))
+        case .installing(let step, let count): return String(localized: "正在安装 \(step + 1)/\(count)")
+        case .failed: return String(localized: "没有完成")
+        case .offering: return String(localized: "可以更新")
+        case .idle, .finished: return nil
+        }
+    }
 
     func dismiss() {
         if case .downloading = state { return }
@@ -209,7 +278,7 @@ final class ModelUpdater: ObservableObject {
         // Still newer than what is here, and still for this app.
         let updates = ModelUpdatePlanner.updates(in: ModelManifest(schema: ModelManifest.currentSchema, packs: packs),
                                                  installed: library.installedModels, appBuild: appBuild)
-            .filter { !broken.contains(key($0)) }
+            .filter { !broken.contains(key($0)) && installs[key($0), default: 0] < Self.maxInstalls }
         guard !updates.isEmpty else {
             // Transfers of the app version before this one may still be running for it.
             downloads.stop()
@@ -223,6 +292,8 @@ final class ModelUpdater: ObservableObject {
     func start(cellular: Bool) {
         defaults.set(cellular, forKey: Self.cellularKey)
         networkChanged(online: isOnline, expensive: isExpensive)
+        askPermission()
+        if case .offering(let updates) = state { for update in updates { installs[key(update)] = nil } }
         update()
     }
 
@@ -242,6 +313,7 @@ final class ModelUpdater: ObservableObject {
             return
         }
         interrupted = []
+        failureDetail = nil
         state = .downloading(received: saved, total: total)
         unfinished = updates.map(\.pack)
         work = Task {
@@ -251,7 +323,12 @@ final class ModelUpdater: ObservableObject {
                 do {
                     try await fetch(updates, total: total)
                     unfinished = []
+                    for update in updates { installs[key(update)] = nil }
                     state = .finished
+                    announce(.installed)
+                    // Shown for a moment to someone looking at it, then ready to look for the next one.
+                    try? await Task.sleep(for: .seconds(4))
+                    if state == .finished { state = .idle }
                     return
                 } catch is CancellationError {
                     unfinished = []
@@ -263,9 +340,12 @@ final class ModelUpdater: ObservableObject {
                     state = .failed(noRoom(needed))
                     return
                 } catch ModelLibrary.InstallError.notEnoughMemory {
-                    // It will not fit the next time either.
-                    for update in updates { postponed[key(update)] = .distantFuture }
+                    // The files stay for 重试, when other apps may have left more room; not offered again for a week.
+                    for update in updates { postponed[key(update)] = Date().addingTimeInterval(7 * 86_400) }
                     unfinished = []
+                    interrupted = updates
+                    failureDetail = "memory \(os_proc_available_memory() / 1_000_000) MB"
+                    logFailure(updates)
                     state = .failed(ModelLibrary.InstallError.notEnoughMemory.localizedDescription)
                     return
                 } catch let error as URLError where error.code != .cancelled && !Task.isCancelled {
@@ -287,11 +367,57 @@ final class ModelUpdater: ObservableObject {
                         return
                     }
                     interrupted = updates
+                    failureDetail = DiagnosticLog.describe(error)
+                    logFailure(updates)
                     state = .failed((error as? LocalizedError)?.errorDescription ?? String(localized: "模型更新失败，请稍后再试。"))
                     return
                 }
             }
         }
+    }
+
+    /// Tells the person once, without getting in the way: not over the camera or a drawing.
+    private func announce(_ notice: UpdateNotice) {
+        // The download can end while the app is in the background, where iOS soon stops it again.
+        let time = UIApplication.shared.beginBackgroundTask(withName: "model-notice")
+        Task {
+            defer { UIApplication.shared.endBackgroundTask(time) }
+            while UIApplication.shared.applicationState != .background, isBusy() { try? await Task.sleep(for: .seconds(1)) }
+            let inApp = UIApplication.shared.applicationState != .background
+            if await !notice.post(inApp: inApp), inApp { self.notice = notice }
+        }
+    }
+
+    func closeNotice() { notice = nil }
+
+    /// Returns when a large model may be prepared: the app is open (the GPU and the Neural Engine are closed to an
+    /// app in the background) and the person is neither at the camera nor waiting for a drawing.
+    private func quietMoment() async throws {
+        while UIApplication.shared.applicationState == .background || isBusy() { try await Task.sleep(for: .seconds(1)) }
+    }
+
+    private func logFailure(_ updates: [ModelUpdate]) {
+        DiagnosticLog.write("update failed: \(updates.map(key).joined(separator: ", ")) \(failureDetail ?? "")")
+        DiagnosticReport.failed("update")
+    }
+
+    private static func steps(_ updates: [ModelUpdate]) -> [(pack: String, step: ModelLibrary.InstallStep)] {
+        updates.flatMap { update -> [(pack: String, step: ModelLibrary.InstallStep)] in
+            ModelLibrary.InstallStep.allCases.filter { step in
+                switch step {
+                case .checking, .compiling: return true
+                case .preparing: return (ModelCatalog.pack(update.pack.id)?.minimumMemory ?? 0) > 0
+                case .preparingPortraits:
+                    return (ModelCatalog.pack(update.pack.id)?.minimumMemory ?? 0) > 0
+                        && PortraitPass.isAvailable(params: update.pack.params ?? [:])
+                        && update.pack.interface != PortraitPass.oneFunctionInterface
+                }
+            }.map { (pack: update.pack.id, step: $0) }
+        }
+    }
+
+    private func show(step: Int, of count: Int) {
+        if case .installing = state { state = .installing(step: step, of: count) }
     }
 
     private func noRoom(_ needed: Int64) -> String {
@@ -342,26 +468,37 @@ final class ModelUpdater: ObservableObject {
             throw DownloadError.badResponse
         }
         try Task.checkCancellation()
-        state = .installing
-        // Preparing a large model takes up to a minute: the screen must not lock itself meanwhile.
-        UIApplication.shared.isIdleTimerDisabled = true
-        defer { UIApplication.shared.isIdleTimerDisabled = false }
-        // Core ML prepares a model with the GPU and the Neural Engine, which are closed to an app in the background.
-        while UIApplication.shared.applicationState == .background { try await Task.sleep(for: .seconds(1)) }
-        // From here on the app can only be stopped by the model itself: it must not try again at every launch.
-        unfinished = []
+        DiagnosticLog.write("files here: \(wanted.map { key($0.update) }.joined(separator: ", ")), \(all.count) fetched now")
+        let steps = Self.steps(wanted.map(\.update))
+        state = .installing(step: 0, of: steps.count)
+        if !all.isEmpty { announce(.downloaded) }
+        // Checking and compiling need only the processor: iOS gives the app a little time for them after the person
+        // has left it. What is not done by then goes on when they are back.
+        let background = BackgroundTime("model-install")
+        defer { background.end() }
+        // Closed in the middle, the installation goes on at the next launch, but not at every launch for ever.
+        for (update, _) in wanted { installs[key(update), default: 0] += 1 }
         for (update, files) in wanted {
             let folder = staging(update)
+            let begin = steps.firstIndex { $0.pack == update.pack.id } ?? 0
+            show(step: begin, of: steps.count)
             for (file, item) in files { try await Self.put(item, to: folder.appendingPathComponent(file.path), as: file, from: downloads) }
-            do {
-                try await library.install(update.pack, from: folder)
-            } catch {
-                try? FileManager.default.removeItem(at: folder)
-                throw error
-            }
+            // If this fails the files stay (ModelLibrary.removeUnused clears them after a week): they are whole, so
+            // 重试 only installs.
+            try await library.install(update.pack, from: folder, step: { [weak self] step in
+                await self?.show(step: begin + step.rawValue, of: steps.count)
+            }, whenQuiet: { [weak self] in try await self?.quietMoment() })
             try? FileManager.default.removeItem(at: folder)
         }
     }
+
+    #if DEBUG
+    /// For looking at the update's screens without a download (-model-offer and -model-updating).
+    func stage(_ state: State, notice: UpdateNotice? = nil) {
+        self.state = state
+        self.notice = notice
+    }
+    #endif
 
     private var isFailed: Bool {
         if case .failed = state { return true }

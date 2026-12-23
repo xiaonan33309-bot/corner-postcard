@@ -2,6 +2,23 @@ DEFINE SCHEMA
 
     CREATE ROLE Moderator;
 
+    RECORD TYPE Diagnostic (
+        "___createTime" TIMESTAMP QUERYABLE SORTABLE,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        app             STRING QUERYABLE,
+        device          STRING QUERYABLE,
+        kind            STRING QUERYABLE,
+        log             STRING,
+        system          STRING QUERYABLE,
+        GRANT READ, WRITE TO "_creator",
+        GRANT READ, WRITE TO Moderator,
+        GRANT CREATE TO "_icloud"
+    );
+
     RECORD TYPE Postcard (
         "___createTime" TIMESTAMP SORTABLE,
         "___createdBy"  REFERENCE QUERYABLE,

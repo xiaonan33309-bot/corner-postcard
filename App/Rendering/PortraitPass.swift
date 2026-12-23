@@ -33,11 +33,26 @@ enum PortraitPass {
     /// Whether the installed pack carries the portrait function.
     static func isAvailable(params: [String: Double]) -> Bool { (params["portrait"] ?? 0) >= 1 }
 
+    /// A pack of this interface has one function for both drawings, told which by the input below.
+    static let oneFunctionInterface = 3
+    static let input = "portrait"
+
+    /// Whether the model draws portraits itself, without its `portrait` function.
+    static func isBuiltIn(_ model: MLModel) -> Bool { model.modelDescription.inputDescriptionsByName[input] != nil }
+
+    /// The input's value: 1 draws a portrait, 0 anything else.
+    static func value(_ portrait: Bool, for model: MLModel) throws -> MLFeatureValue? {
+        guard let wanted = model.modelDescription.inputDescriptionsByName[input]?.multiArrayConstraint else { return nil }
+        let array = try MLMultiArray(shape: wanted.shape, dataType: wanted.dataType)
+        for i in 0 ..< array.count { array[i] = portrait ? 1 : 0 }
+        return MLFeatureValue(multiArray: array)
+    }
+
     /// Loads the portrait function instead of the default one, on the same hardware the drawing uses.
     @available(iOS 18.0, *)
-    static func configuration() -> MLModelConfiguration {
+    static func configuration(units: MLComputeUnits = .all) -> MLModelConfiguration {
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = .all
+        configuration.computeUnits = units
         configuration.functionName = functionName
         return configuration
     }
