@@ -233,6 +233,7 @@ struct AlbumViewer: View {
 
     /// Straight to the share sheet, as the card is.
     private func share(_ card: Postcard) async {
+        model.settle(card)
         working = true
         defer { working = false }
         guard let draft = await model.draft(for: card),
@@ -250,6 +251,7 @@ struct AlbumViewer: View {
     }
 
     private func savePostcard(_ card: Postcard) async {
+        model.settle(card)
         working = true
         defer { working = false }
         guard let draft = await model.draft(for: card),

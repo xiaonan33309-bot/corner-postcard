@@ -410,7 +410,7 @@ final class StreetRoamUITests: XCTestCase {
         XCTAssertTrue(app.buttons["删除，并从地图撤回"].waitForExistence(timeout: 5))
         sleep(1)
         keepScreenshot(app, named: "delete-published-ui.png")
-        app.buttons["删除，并从地图撤回"].tap()
+        app.buttons["删除，并从地图撤回"].firstMatch.tap()
         let undo = app.buttons["undo"].firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
         undo.tap()
@@ -522,7 +522,7 @@ final class StreetRoamUITests: XCTestCase {
         XCTAssertTrue(app.buttons["compose"].waitForExistence(timeout: 90), "the second try becomes a postcard")
         // 这次不放 leaves it on the phone and goes on to the map; the card there can still be put up later.
         app.buttons["back-home"].tap()
-        XCTAssertTrue(app.buttons["prompt-skip"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["prompt-skip"].waitForExistence(timeout: 5), app.debugDescription)
         app.buttons["prompt-skip"].tap()
         XCTAssertTrue(app.buttons["open-camera"].waitForExistence(timeout: 10))
         app.buttons["album-open"].tap()
@@ -533,7 +533,7 @@ final class StreetRoamUITests: XCTestCase {
         // Deleting asks, and can be undone.
         app.buttons["viewer-delete"].tap()
         XCTAssertTrue(app.buttons["delete-confirm"].waitForExistence(timeout: 5), "deleting asks first")
-        app.buttons["delete-confirm"].tap()
+        app.buttons["delete-confirm"].firstMatch.tap()
         XCTAssertTrue(app.buttons["undo"].firstMatch.waitForExistence(timeout: 5))
     }
 
@@ -623,7 +623,7 @@ final class StreetRoamUITests: XCTestCase {
         keepScreenshot(app, named: "mine-published-ui.png")
         withdraw.tap()
         XCTAssertTrue(app.buttons["withdraw-confirm"].waitForExistence(timeout: 5), "taking it off asks first")
-        app.buttons["withdraw-confirm"].tap()
+        app.buttons["withdraw-confirm"].firstMatch.tap()
         XCTAssertTrue(withdraw.waitForNonExistence(timeout: 20))
     }
 
@@ -644,6 +644,55 @@ final class StreetRoamUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "deleting asks first")
         confirm.tap()
         XCTAssertTrue(app.buttons["welcome-start"].waitForExistence(timeout: 10))
+    }
+
+    /// A model update asks once on the map; under way it leaves the map alone and shows its progress in the settings.
+    @MainActor
+    func testAModelUpdateStaysOutOfTheWay() throws {
+        var app = launch("-model-offer")
+        passWelcome(app)
+        XCTAssertTrue(app.buttons["model-update-now"].waitForExistence(timeout: 10))
+        sleep(1)
+        keepScreenshot(app, named: "model-offer-ui.png")
+        app.buttons["model-update-later"].tap()
+        XCTAssertTrue(app.buttons["model-update-now"].waitForNonExistence(timeout: 5))
+        app.terminate()
+
+        app = launch("-model-updating")
+        passWelcome(app)
+        let banner = app.descendants(matching: .any)["model-update-banner"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        usleep(700_000)
+        keepScreenshot(app, named: "model-banner-ui.png")
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 10), "the notice goes by itself")
+        XCTAssertFalse(app.buttons["model-update-pause"].exists, "no progress card over the map")
+        app.buttons["mine"].tap()
+        let settings = app.buttons["settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        for _ in 0..<6 where !settings.isHittable { app.swipeUp() }
+        settings.tap()
+        let models = app.buttons["models"]
+        XCTAssertTrue(models.waitForExistence(timeout: 5))
+        XCTAssertTrue(models.label.contains("42"), models.label)
+        sleep(1)
+        keepScreenshot(app, named: "model-progress-ui.png")
+        models.tap()
+        XCTAssertTrue(app.buttons["model-update-pause"].waitForExistence(timeout: 5))
+        keepScreenshot(app, named: "model-progress-sheet-ui.png")
+        app.terminate()
+
+        app = launch("-model-installing")
+        passWelcome(app)
+        app.buttons["mine"].tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        for _ in 0..<6 where !settings.isHittable { app.swipeUp() }
+        settings.tap()
+        XCTAssertTrue(models.waitForExistence(timeout: 5))
+        XCTAssertTrue(models.label.contains("3/4"), models.label)
+        models.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["model-install-progress"].waitForExistence(timeout: 5))
+        sleep(1)
+        keepScreenshot(app, named: "model-installing-ui.png")
     }
 
     /// Swiping from the left edge goes back, as on every other iPhone screen.

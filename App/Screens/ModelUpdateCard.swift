@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The prompt that rises over the album when newer AI models are available, and shows the download after
-/// the person taps 更新. A frosted card with plain labelled buttons, like the rest of the app.
+/// the person taps 更新. A navy card, readable over the light map, with plain labelled buttons, like the rest of the app.
 struct ModelUpdateCard: View {
     @ObservedObject var updater: ModelUpdater
     @State private var askingForCellular = false
@@ -29,16 +29,38 @@ struct ModelUpdateCard: View {
                         .buttonStyle(CardButtonStyle(filled: false))
                         .accessibilityIdentifier("model-update-pause")
                 }
-            case .installing:
+            case .installing(let step, let count):
                 header(Text("正在安装新模型…"), systemImage: "gearshape.2")
-                ProgressView().tint(.white).frame(maxWidth: .infinity)
-                Text("大约需要一分钟，请先不要离开 App。")
+                ProgressView(value: Double(step), total: Double(max(count, 1)))
+                    .tint(.white)
+                    .animation(.linear(duration: 0.3), value: step)
+                    .accessibilityIdentifier("model-install-progress")
+                HStack {
+                    Text("第 \(step + 1) 步，共 \(count) 步")
+                        .font(.system(size: 13).monospacedDigit()).foregroundStyle(.white.opacity(0.8))
+                    Spacer()
+                    // Core ML reports nothing within a step: this shows that it is still working.
+                    ProgressView().tint(.white)
+                }
+                Text("可以照常使用 App。离开 App 后会暂停，回来接着装。")
                     .font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
                     .fixedSize(horizontal: false, vertical: true)
             case .finished:
                 header(Text("模型已更新，下一张照片起使用"), systemImage: "checkmark.circle")
             case .failed(let message):
                 header(Text(verbatim: message), systemImage: "exclamationmark.circle")
+                // For testers; everyone else sees only the sentence above.
+                if ModelUpdatePlanner.isTestFlight, let detail = updater.failureDetail {
+                    Text(verbatim: detail)
+                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(4)
+                        .textSelection(.enabled)
+                }
+                if updater.canRetry, updater.keepsFiles {
+                    Text("已下载的文件会保留，重试时不用重新下载。")
+                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 10) {
                     Spacer()
                     Button("好") { updater.dismiss() }
@@ -54,18 +76,12 @@ struct ModelUpdateCard: View {
         }
         .padding(18)
         .frame(maxWidth: 440)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Palette.navy, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.28), lineWidth: 0.6))
         .environment(\.colorScheme, .dark)
         .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
-        .padding(.horizontal, 16)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("model-update-card")
-        .task(id: updater.state == .finished) {
-            guard updater.state == .finished else { return }
-            try? await Task.sleep(for: .seconds(2.4))
-            withAnimation(Motion.settle) { updater.dismiss() }
-        }
     }
 
     @ViewBuilder
@@ -87,19 +103,21 @@ struct ModelUpdateCard: View {
             }
         }
         let saved = updater.savedSize
-        (saved > 0
+        let isComplete = saved > 0 && saved >= updater.totalSize
+        (isComplete ? Text("已经下载好了，只需要安装。")
+            : saved > 0
             ? Text("已下载 \(Self.megabytes(saved))，共 \(Self.megabytes(updater.totalSize))，会接着下载剩下的。")
-            : Text("共 \(Self.megabytes(updater.totalSize))，建议连接 Wi-Fi 后更新。不更新也能继续使用现有模型。"))
+            : Text("共 \(Self.megabytes(updater.totalSize))。更新在后台进行，可以照常使用，进度在「设置与帮助」里看。"))
             .font(.system(size: 12))
-            .foregroundStyle(.white.opacity(0.66))
+            .foregroundStyle(.white.opacity(0.78))
             .fixedSize(horizontal: false, vertical: true)
         HStack(spacing: 10) {
             Spacer()
             Button("稍后") { withAnimation(Motion.settle) { updater.postpone() } }
                 .buttonStyle(CardButtonStyle(filled: false))
                 .accessibilityIdentifier("model-update-later")
-            Button(saved > 0 ? "继续下载" : "更新") {
-                if updater.isExpensive { askingForCellular = true } else { start(cellular: false) }
+            Button(isComplete ? "安装" : saved > 0 ? "继续下载" : "更新") {
+                if updater.isExpensive, !isComplete { askingForCellular = true } else { start(cellular: false) }
             }
                 .buttonStyle(CardButtonStyle(filled: true))
                 .accessibilityIdentifier("model-update-now")
@@ -126,7 +144,7 @@ struct ModelUpdateCard: View {
     static func title(_ packID: String) -> LocalizedStringKey {
         switch packID {
         case "anime": return "动画画风"
-        case "animeturbo": return "精细画风"
+        case "animeturbo", "animeportrait": return "精细画风"
         case "sharpen": return "画面清晰度"
         case "viewadjust": return "AI 构图"
         case "message": return "自动留言"

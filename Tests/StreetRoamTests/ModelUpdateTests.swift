@@ -64,6 +64,21 @@ final class ModelUpdateTests: XCTestCase {
         XCTAssertEqual(large.first?.current, 0)
     }
 
+    /// Interface 3: one function that is told by an input whether it draws a portrait.
+    func testOneStepDrawerAlsoComesAsOneFunction() {
+        func offered(_ interface: Int) -> [ModelUpdate] {
+            let one = pack(id: "animeturbo", version: 4, interface: interface, paths: ["AnimeTurbo.mlpackage/Manifest.json"])
+            return ModelUpdatePlanner.updates(in: ModelManifest(schema: 1, packs: [one]), installed: InstalledModels(),
+                                              appBuild: 60, memory: 8 << 30, testing: true, system: 18)
+        }
+        XCTAssertEqual(offered(3).map(\.pack.version), [4])
+        XCTAssertTrue(offered(4).isEmpty)
+        var installed = InstalledModels()
+        installed.packs["animeturbo"] = .init(version: 4, interface: 3, params: nil)
+        XCTAssertTrue(ModelUpdatePlanner.usesDownload(ModelCatalog.animeTurbo, installed: installed))
+        XCTAssertEqual(ModelUpdatePlanner.currentVersion(of: ModelCatalog.animeTurbo, installed: installed), 4)
+    }
+
     func testOneStepDrawerCoversThePhotoWithOverlappingTiles() {
         XCTAssertTrue(TurboTiles.canvas(width: 4032, height: 3024) == (1024, 768))
         XCTAssertTrue(TurboTiles.canvas(width: 3024, height: 4032) == (768, 1024))
@@ -247,6 +262,105 @@ final class ModelUpdateTests: XCTestCase {
                        ["AnimeStudent.mlpackage"], "no piece is left behind")
     }
 
+    /// A failed installation keeps the downloaded files: 重试 installs again without downloading again.
+    @MainActor
+    func testAFailedInstallationKeepsTheDownload() async throws {
+        // Not a model, so Core ML refuses it.
+        let whole = Data((0..<250_000).map { UInt8(truncatingIfNeeded: $0 &* 7) })
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("keep-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let version = ModelCatalog.anime.bundledVersion + 1
+        let file = ModelManifest.File(path: "AnimeStudent.mlpackage/Manifest.json", url: "https://models.invalid/weight.bin",
+                                      size: Int64(whole.count), sha256: try item(whole, in: root).sha256)
+        let pack = ModelManifest.Pack(id: "anime", version: version, interface: ModelCatalog.anime.interface, files: [file])
+        FlakyServer.reset(file: whole, failingFrom: nil,
+                          manifest: try JSONEncoder().encode(ModelManifest(schema: 1, packs: [pack])))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FlakyServer.self]
+        let suite = "keep-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let updater = ModelUpdater(library: ModelLibrary(root: root), manifestURL: URL(string: "https://models.invalid/manifest.json")!,
+                                   session: URLSession(configuration: configuration), appBuild: 99, defaults: defaults,
+                                   downloads: downloads(root))
+        updater.askPermission = {}
+        func wait(until done: () -> Bool) async throws {
+            for _ in 0..<300 where !done() { try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertTrue(done(), "\(updater.state)")
+        }
+        updater.check(force: true)
+        try await wait { if case .offering = updater.state { return true } else { return false } }
+        updater.start(cellular: true)
+        try await wait { updater.canRetry }
+        XCTAssertTrue(updater.keepsFiles)
+        XCTAssertNotNil(updater.failureDetail)
+        XCTAssertTrue(updater.needsAnswer)
+        XCTAssertEqual(FlakyServer.ranges.count, 3)
+
+        updater.retry()
+        XCTAssertFalse(updater.canRetry)
+        try await wait { updater.canRetry }
+        XCTAssertEqual(FlakyServer.ranges.count, 3, "nothing is downloaded a second time")
+        XCTAssertNil(updater.library.installedModels.packs["anime"], "the app keeps its own model")
+    }
+
+    func testACompiledModelStillToBePreparedIsKept() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("built-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = ModelLibrary(root: root)
+        let version = ModelCatalog.anime.bundledVersion + 1
+        let (waiting, left) = (library.folder("anime", version), library.folder("anime", version + 1))
+        for folder in [waiting, left, root.appendingPathComponent(".download-anime-\(version)")] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        library.removeUnused()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: waiting.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path), "nothing left to install it from")
+    }
+
+    func testTheLogStaysShortAndHoldsNoFolders() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "/log.txt")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        for index in 0..<600 { DiagnosticLog.write("step \(index) in \(NSHomeDirectory())/Library " + String(repeating: "x", count: 100), to: file) }
+        let text = try XCTUnwrap(DiagnosticLog.text(of: file))
+        XCTAssertLessThan(text.utf8.count, 49_000)
+        XCTAssertTrue(text.hasPrefix("Corner Postcard "), "which app, iPhone and iOS")
+        XCTAssertTrue(text.contains("step 599 in ~/Library"))
+        XCTAssertFalse(text.contains(NSHomeDirectory()))
+    }
+
+    func testHeavyWorkRunsOneAtATime() async throws {
+        let gate = ModelGate()
+        let running = Counter()
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<5 {
+                group.addTask {
+                    try? await gate.run {
+                        running.enter()
+                        try await Task.sleep(for: .milliseconds(20))
+                        running.leave()
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(running.most, 1)
+        XCTAssertEqual(running.total, 5)
+        // Someone who gives up while waiting does not hold up the next.
+        let long = Task { try await gate.run { try await Task.sleep(for: .milliseconds(300)) } }
+        try await Task.sleep(for: .milliseconds(50))
+        let impatient = Task { try await gate.run { running.enter() } }
+        try await Task.sleep(for: .milliseconds(50))
+        impatient.cancel()
+        do {
+            try await impatient.value
+            XCTFail("it was cancelled")
+        } catch is CancellationError {}
+        try await long.value
+        try await gate.run { running.enter() }
+        XCTAssertEqual(running.total, 6)
+    }
+
     func testPausedDownloadKeepsItsPieces() async throws {
         let whole = Data(repeating: 9, count: 300_000)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pause-" + UUID().uuidString)
@@ -274,6 +388,15 @@ final class ModelUpdateTests: XCTestCase {
     }
 }
 
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var now = 0, highest = 0, sum = 0
+    var most: Int { lock.withLock { highest } }
+    var total: Int { lock.withLock { sum } }
+    func enter() { lock.withLock { now += 1; sum += 1; highest = max(highest, now) } }
+    func leave() { lock.withLock { now -= 1 } }
+}
+
 /// Serves pieces of one file, losing the connection for those from `failingFrom` on and never answering for those
 /// from `stallingFrom` on.
 private final class FlakyServer: URLProtocol {
@@ -285,8 +408,11 @@ private final class FlakyServer: URLProtocol {
 
     static var ranges: [String] { lock.withLock { asked } }
 
-    static func reset(file: Data, failingFrom: Int?, stallingFrom: Int? = nil) {
+    nonisolated(unsafe) private static var manifest: Data?
+
+    static func reset(file: Data, failingFrom: Int?, stallingFrom: Int? = nil, manifest: Data? = nil) {
         lock.withLock {
+            self.manifest = manifest
             self.file = file
             self.failingFrom = failingFrom
             self.stallingFrom = stallingFrom
@@ -299,6 +425,13 @@ private final class FlakyServer: URLProtocol {
     override func stopLoading() {}
 
     override func startLoading() {
+        if request.url?.lastPathComponent == "manifest.json", let manifest = Self.lock.withLock({ Self.manifest }) {
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: manifest)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let range = request.value(forHTTPHeaderField: "Range") ?? ""
         let ends = range.dropFirst("bytes=".count).split(separator: "-").compactMap { Int($0) }
         let (file, failing, stalling) = Self.lock.withLock {

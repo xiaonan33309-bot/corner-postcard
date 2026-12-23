@@ -240,7 +240,8 @@ struct PostcardScreen: View {
     }
 
     private func setFocus(_ focus: FocusPoint, animated: Bool = true) {
-        var card = draft.card
+        // Start from the saved card: its words or place may have come in while the subject was looked for.
+        var card = store.cards.first(where: { $0.id == draft.card.id }) ?? draft.card
         guard card.focus != focus else { return }
         card.focus = focus
         if animated {
@@ -348,6 +349,7 @@ struct PostcardScreen: View {
     private func savePostcard() async {
         saving = true
         defer { saving = false }
+        model.settle(draft.card)
         guard let image = PostcardExporter.image(layout: current, content: model.content(for: draft)) else { return }
         do {
             try await PhotoSaver.save(image, asPNG: true)

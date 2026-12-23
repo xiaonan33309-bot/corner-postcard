@@ -1,10 +1,15 @@
 # Corner Map CloudKit schema
 
 `schema.ckdb` is the public-database schema of container `iCloud.dev.streetroam.walk`.
-It was imported into Development and deployed to Production on 2026-12-21.
+It was imported into Development and deployed to Production on 2026-12-21; `Diagnostic` followed on 2026-12-24.
 A Production schema can only grow: fields and types cannot be removed or retyped.
 
 To change it, edit this file, import it in CloudKit Console (Development > Import Schema), then use Deploy Schema Changes.
+
+## Logs
+The app sends its technical log here after a failed model update or drawing (`Diagnostic`, readable by its sender and
+Moderators only). Query `Diagnostic` in Production, newest first. Only TestFlight builds send it until the privacy policy
+and the App Store privacy answers name it (`DiagnosticReport.isAllowed`).
 
 ## Moderation (reports are reviewed within 24 hours)
 - In CloudKit Console, open Production > Records, public database, and query `Report`, newest first. Each report names a `postcard` record name and a reason.

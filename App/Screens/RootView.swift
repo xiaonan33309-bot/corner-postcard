@@ -2,7 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @StateObject private var model: AppModel
-    @StateObject private var updater = ModelUpdater()
+    @StateObject private var updater: ModelUpdater
     @StateObject private var travellers: TravellerStore
     @StateObject private var map: SharedMapModel
     @StateObject private var images = MapImages()
@@ -12,7 +12,8 @@ struct RootView: View {
     private let checksForModels: Bool
 
     init(model: AppModel? = nil, checksForModels: Bool = true, travellers: TravellerStore? = nil,
-         map: SharedMapModel? = nil) {
+         map: SharedMapModel? = nil, updater: ModelUpdater? = nil) {
+        _updater = StateObject(wrappedValue: updater ?? ModelUpdater())
         _model = StateObject(wrappedValue: model ?? AppModel())
         _travellers = StateObject(wrappedValue: travellers ?? TravellerStore())
         _map = StateObject(wrappedValue: map ?? SharedMapModel(service: SharedMap.makeService()))
@@ -51,18 +52,29 @@ struct RootView: View {
                     WaitingShotCard(shot: shot)
                         .padding(.top, 8)
                         .transition(.move(edge: .top).combined(with: .opacity))
-                } else if updater.state != .idle {
+                } else if updater.needsAnswer {
                     ModelUpdateCard(updater: updater)
+                        .padding(.horizontal, 16)
                         .padding(.top, 8)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if !isOccupied, travellers.traveller != nil, let notice = updater.notice {
+                UpdateBanner(notice: notice) { withAnimation(Motion.settle) { updater.closeNotice() } }
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.settle, value: updater.notice)
         .animation(Motion.settle, value: model.waitingShots)
         .animation(Motion.settle, value: updater.state)
         .task {
             model.nameUnnamedPlaces()
+            updater.isBusy = { [weak model] in model?.isOccupied ?? false }
             if checksForModels { updater.resumeUnfinished(); updater.check() }
+            await DiagnosticReport.sendWaiting()
         }
         .task(id: travellers.traveller?.code) { await meetTheMap() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in images.releaseLarge() }
@@ -95,6 +107,8 @@ struct RootView: View {
         await map.recoverPublished()
         await map.rename(to: traveller.nickname)
     }
+
+    private var isOccupied: Bool { model.isOccupied }
 
     private var isDeveloping: Bool {
         if case .developing = model.phase { return true }

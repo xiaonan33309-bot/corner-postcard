@@ -21,7 +21,6 @@
   "全选": "Selecionar tudo",
   "全部时间": "Qualquer hora",
   "全部版式": "Todos os layouts",
-  "共 %@，建议连接 Wi-Fi 后更新。不更新也能继续使用现有模型。": "%@ no total. Recomendamos Wi-Fi. Você pode continuar usando os modelos atuais sem atualizar.",
   "关闭": "Fechar",
   "再拍一张": "Nova foto",
   "写几句话，分享": "Escreva e compartilhe",
@@ -374,7 +373,6 @@
   "分享旅人证": "Compartilhar meu cartão",
   "删除这张照片？": "Apagar esta foto?",
   "它还没有存到相册，删除后找不回来。": "Ela ainda não foi salva no Fotos e não poderá ser recuperada.",
-  "大约需要一分钟，请先不要离开 App。": "Leva cerca de um minuto. Mantenha o app aberto.",
   "%lld 处街角": {
    "one": "%lld lugar",
    "other": "%lld lugares"
@@ -383,7 +381,23 @@
   "我收藏的": "Salvos",
   "分享到地图": "Compartilhar no mapa",
   "在卡片上拖动画面": "Arraste a imagem",
-  "手动调整": "Manual"
+  "手动调整": "Manual",
+  "新模型已下载": "Novo modelo baixado",
+  "新模型已装好": "Novo modelo instalado",
+  "正在后台安装，可以照常使用。": "Instalando em segundo plano.",
+  "打开 App 后会在后台安装。": "Será instalado em segundo plano ao abrir o app.",
+  "下一张照片起使用。": "Usado a partir da próxima foto.",
+  "已下载的文件会保留，重试时不用重新下载。": "Os arquivos baixados são mantidos: não é preciso baixar de novo.",
+  "已经下载好了，只需要安装。": "Já foi baixado. Só falta instalar.",
+  "共 %@。更新在后台进行，可以照常使用，进度在「设置与帮助」里看。": "%@ no total. A atualização ocorre em segundo plano; veja o progresso em “Ajustes e ajuda”.",
+  "安装": "Instalar",
+  "等待 Wi-Fi": "Aguardando Wi-Fi",
+  "等待网络": "Aguardando rede",
+  "没有完成": "Não concluído",
+  "可以更新": "Atualização disponível",
+  "可以照常使用 App。离开 App 后会暂停，回来接着装。": "Você pode continuar usando o app. Se sair, a instalação pausa e continua quando voltar.",
+  "正在安装 %lld/%lld": "Instalando %1$lld/%2$lld",
+  "第 %lld 步，共 %lld 步": "Etapa %1$lld de %2$lld"
  },
  "infoPlist": {
   "CFBundleDisplayName": "Esquina Postal",

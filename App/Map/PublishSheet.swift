@@ -128,7 +128,10 @@ struct PublishPrompt: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
-        .onAppear { withAnimation(Motion.settle) { shown = true } }
+        .onAppear {
+            model.settle(draft.card)
+            withAnimation(Motion.settle) { shown = true }
+        }
         .task(id: precisionRaw) {
             guard precision == .city, city == nil, let location = draft.card.location else { return }
             city = await PlaceFinder.city(for: location)
