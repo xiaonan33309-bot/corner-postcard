@@ -15,8 +15,8 @@ on:
         description: Only install the published one-step drawer in a simulator
         type: boolean
         default: false
-      model_runner:
-        description: Runner for model_memory (xcode-27 has macOS 27, whose Core ML is that of iOS 27)
+      runner:
+        description: GitHub's Mac to run on; macos-15-intel is another pool, for when macos-15 has none free (xcode-27 has macOS 27, whose Core ML is that of iOS 27)
         type: string
         default: macos-15
       model_function:
@@ -25,6 +25,10 @@ on:
         default: ''
   workflow_call:
     inputs:
+      runner:
+        description: The Mac to run on
+        type: string
+        default: macos-15
       signed_archive_follows:
         description: The calling release workflow builds and verifies the device archive
         type: boolean
@@ -40,7 +44,7 @@ permissions:
 jobs:
   model-memory:
     if: ${{ inputs.model_memory }}
-    runs-on: ${{ inputs.model_runner || 'macos-15' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +67,7 @@ jobs:
           done
   model-install:
     if: ${{ inputs.model_install }}
-    runs-on: ${{ inputs.model_runner || 'macos-15' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +85,7 @@ jobs:
             -only-testing:StreetRoamTests/ModelInstallTests test
   xcode:
     if: ${{ !inputs.model_memory && !inputs.model_install }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: ${{ inputs.signed_archive_follows && 40 || 60 }}
     steps:
       - uses: actions/checkout@v4

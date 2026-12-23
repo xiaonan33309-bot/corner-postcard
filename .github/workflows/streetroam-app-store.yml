@@ -1,6 +1,12 @@
 name: StreetRoam App Store candidate
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: GitHub's Mac to run on; macos-15-intel is another pool, for when macos-15 has none free
+        required: false
+        type: string
+        default: macos-15
 
 permissions:
   contents: read
@@ -36,13 +42,14 @@ jobs:
     needs: plan
     uses: ./.github/workflows/ios.yml
     with:
+      runner: ${{ inputs.runner }}
       signed_archive_follows: true
       store_media: true
 
   sign:
     needs: [plan, validate]
     # macos-26 runners were not acquired three times on 2026-12-14; macos-15 ships Xcode 26.3.
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app
     timeout-minutes: 75
