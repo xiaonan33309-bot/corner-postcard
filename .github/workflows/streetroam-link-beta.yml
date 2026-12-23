@@ -1,0 +1,35 @@
+name: StreetRoam finish internal beta
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of a build that is already uploaded, for example 2.7
+        required: true
+        type: string
+      build:
+        description: Its build number
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  link:
+    if: github.repository == 'xiaonan33309-bot/corner-postcard' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --test ci/test-streetroam-link-beta.mjs
+      - name: Wait for Apple and put the build in the internal group
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+          INTERNAL_BETA_GROUP: StreetRoam 内测
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node ci/streetroam-link-beta.mjs

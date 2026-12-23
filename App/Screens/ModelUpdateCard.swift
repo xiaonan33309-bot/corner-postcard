@@ -1,0 +1,163 @@
+import SwiftUI
+
+/// The prompt that rises over the album when newer AI models are available, and shows the download after
+/// the person taps 更新. A frosted card with plain labelled buttons, like the rest of the app.
+struct ModelUpdateCard: View {
+    @ObservedObject var updater: ModelUpdater
+    @State private var askingForCellular = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            switch updater.state {
+            case .offering(let updates):
+                offer(updates)
+            case .downloading(let received, let total):
+                switch updater.waiting {
+                case .network: header(Text("等待网络，连上后接着下载"), systemImage: "wifi.slash")
+                case .wifi: header(Text("等待 Wi-Fi，连上后接着下载"), systemImage: "wifi")
+                case nil: header(Text("正在更新模型"), systemImage: "arrow.down.circle")
+                }
+                ProgressView(value: Double(received), total: Double(max(total, 1)))
+                    .tint(.white)
+                    .animation(.linear(duration: 0.2), value: received)
+                HStack {
+                    Text(verbatim: "\(Self.megabytes(received)) / \(Self.megabytes(total))")
+                        .font(.system(size: 13).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.8))
+                    Spacer()
+                    Button("暂停") { updater.pause() }
+                        .buttonStyle(CardButtonStyle(filled: false))
+                        .accessibilityIdentifier("model-update-pause")
+                }
+            case .installing:
+                header(Text("正在安装新模型…"), systemImage: "gearshape.2")
+                ProgressView().tint(.white).frame(maxWidth: .infinity)
+                Text("大约需要一分钟，请先不要离开 App。")
+                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
+                    .fixedSize(horizontal: false, vertical: true)
+            case .finished:
+                header(Text("模型已更新，下一张照片起使用"), systemImage: "checkmark.circle")
+            case .failed(let message):
+                header(Text(verbatim: message), systemImage: "exclamationmark.circle")
+                HStack(spacing: 10) {
+                    Spacer()
+                    Button("好") { updater.dismiss() }
+                        .buttonStyle(CardButtonStyle(filled: !updater.canRetry))
+                    if updater.canRetry {
+                        Button("重试") { updater.retry() }
+                            .buttonStyle(CardButtonStyle(filled: true))
+                    }
+                }
+            case .idle:
+                EmptyView()
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: 440)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.28), lineWidth: 0.6))
+        .environment(\.colorScheme, .dark)
+        .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("model-update-card")
+        .task(id: updater.state == .finished) {
+            guard updater.state == .finished else { return }
+            try? await Task.sleep(for: .seconds(2.4))
+            withAnimation(Motion.settle) { updater.dismiss() }
+        }
+    }
+
+    @ViewBuilder
+    private func offer(_ updates: [ModelUpdate]) -> some View {
+        header(Text("有新的 AI 模型"), systemImage: "sparkles")
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(updates) { update in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Self.title(update.pack.id))
+                        .font(Typeface.kaiScaled(15, relativeTo: .callout))
+                        .foregroundStyle(.white)
+                    if let notes = ModelUpdatePlanner.notes(update.pack, language: Self.language) {
+                        Text(verbatim: notes)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.78))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        let saved = updater.savedSize
+        (saved > 0
+            ? Text("已下载 \(Self.megabytes(saved))，共 \(Self.megabytes(updater.totalSize))，会接着下载剩下的。")
+            : Text("共 \(Self.megabytes(updater.totalSize))，建议连接 Wi-Fi 后更新。不更新也能继续使用现有模型。"))
+            .font(.system(size: 12))
+            .foregroundStyle(.white.opacity(0.66))
+            .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 10) {
+            Spacer()
+            Button("稍后") { withAnimation(Motion.settle) { updater.postpone() } }
+                .buttonStyle(CardButtonStyle(filled: false))
+                .accessibilityIdentifier("model-update-later")
+            Button(saved > 0 ? "继续下载" : "更新") {
+                if updater.isExpensive { askingForCellular = true } else { start(cellular: false) }
+            }
+                .buttonStyle(CardButtonStyle(filled: true))
+                .accessibilityIdentifier("model-update-now")
+        }
+        .confirmationDialog(Text("现在用的是移动数据"), isPresented: $askingForCellular, titleVisibility: .visible) {
+            Button("用移动数据下载 \(Self.megabytes(updater.totalSize - saved))") { start(cellular: true) }
+            Button("连上 Wi-Fi 再下载") { start(cellular: false) }
+        }
+    }
+
+    private func start(cellular: Bool) {
+        withAnimation(Motion.settle) { updater.start(cellular: cellular) }
+    }
+
+    private func header(_ title: Text, systemImage: String) -> some View {
+        Label { title } icon: { Image(systemName: systemImage) }
+            .font(Typeface.kaiScaled(17, relativeTo: .headline))
+            .foregroundStyle(.white)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    static var language: String { Bundle.main.preferredLocalizations.first ?? "zh-Hans" }
+
+    static func title(_ packID: String) -> LocalizedStringKey {
+        switch packID {
+        case "anime": return "动画画风"
+        case "animeturbo": return "精细画风"
+        case "sharpen": return "画面清晰度"
+        case "viewadjust": return "AI 构图"
+        case "message": return "自动留言"
+        default: return LocalizedStringKey(packID)
+        }
+    }
+
+    static func megabytes(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+/// A small labelled button for the update card: solid white for the main choice, outlined for the other.
+private struct CardButtonStyle: ButtonStyle {
+    let filled: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Typeface.kaiScaled(15, relativeTo: .callout))
+            .foregroundStyle(filled ? Palette.navy : .white)
+            .padding(.horizontal, 20)
+            .frame(minHeight: 40)
+            .background {
+                if filled {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white)
+                } else {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.5), lineWidth: 0.8)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}

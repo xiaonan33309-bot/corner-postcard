@@ -1,0 +1,135 @@
+{
+  "_comment": "Localized text for the App Store promo images drawn by compose_screens.py. Keys are languages; listing.json locales map to them in LOCALE_TEXT of compose_screens.py. Each shot has a title (\\n = line break) and a subtitle. Keep lines short: nothing may wrap.",
+  "zh-Hans": {
+    "shots": [
+      ["随手一拍\n街景变成动画", "夜晚的街，也会亮起满天星"],
+      ["每个街角\n都是动画场景", "海边、车站、湖畔，一键重绘"],
+      ["写下想说的话\n寄给想念的人", "签名、日期和邮戳，一起印上"],
+      ["六种明信片版式\n总有一张适合", "拍立得、车票、航空信……"],
+      ["AI 自动取景\n一拍就好看", "自动找到画面里最值得拍的"],
+      ["放到街角地图\n看看别处的风景", "和陌生人交换路过的街角"]
+    ],
+    "before": "原片", "after": "动画",
+    "message": "路过一条亮着灯的街，\n忽然很想你。"
+  },
+  "zh-Hant": {
+    "shots": [
+      ["隨手一拍\n街景變成動畫", "夜晚的街，也會亮起滿天星"],
+      ["每個街角\n都是動畫場景", "海邊、車站、湖畔，一鍵重繪"],
+      ["寫下想說的話\n寄給想念的人", "簽名、日期和郵戳，一起印上"],
+      ["六種明信片版式\n總有一張適合", "拍立得、車票、航空信……"],
+      ["AI 自動取景\n一拍就好看", "自動找到畫面裡最值得拍的"],
+      ["放到街角地圖\n看看別處的風景", "和陌生人交換路過的街角"]
+    ],
+    "before": "原片", "after": "動畫",
+    "message": "路過一條亮著燈的街，\n忽然很想你。"
+  },
+  "en": {
+    "shots": [
+      ["Snap a street,\nget an anime scene", "Even night streets fill with stars"],
+      ["Every corner,\nan anime world", "Harbors, stations, lakes, in one tap"],
+      ["A few words for\nsomeone you miss", "Signed, dated and postmarked"],
+      ["Six postcard styles\nfor every mood", "Instant, ticket stub, airmail and more"],
+      ["AI frames\nthe shot for you", "It finds what is worth shooting"],
+      ["Pin it on\nthe Corner Map", "See the corners strangers walked past"]
+    ],
+    "before": "Photo", "after": "Anime",
+    "message": "Walked down a street of lights\nand thought of you."
+  },
+  "ja": {
+    "shots": [
+      ["撮るだけで\n街がアニメに", "夜の街にも、星空が灯る"],
+      ["どの街角も\nアニメの一場面", "海辺も駅も湖も、ワンタップで"],
+      ["伝えたい言葉を\n会いたい人へ", "サイン・日付・消印も一緒に"],
+      ["6種類のデザインで\nポストカードに", "インスタント、切符、エアメール…"],
+      ["AIが自動で\nベストな構図に", "撮りたいものを見つけてくれる"],
+      ["街角マップに\n残そう", "誰かが歩いた街角をのぞいてみよう"]
+    ],
+    "before": "写真", "after": "アニメ",
+    "message": "灯りのともる通りを歩いて、\nふと君を思い出した。"
+  },
+  "ko": {
+    "shots": [
+      ["찍기만 하면\n거리가 애니로", "밤거리에도 별이 가득해요"],
+      ["모든 길모퉁이가\n애니의 한 장면", "바다도 역도 호수도, 한 번에"],
+      ["하고 싶은 말을\n그리운 사람에게", "서명, 날짜, 소인까지 함께"],
+      ["여섯 가지\n엽서 디자인", "인스턴트, 기차표, 항공우편…"],
+      ["AI가 알아서\n가장 좋은 구도로", "찍을 만한 것을 먼저 찾아줘요"],
+      ["길모퉁이 지도에\n올려 보세요", "누군가 지나간 거리를 구경해요"]
+    ],
+    "before": "원본", "after": "애니",
+    "message": "불빛 가득한 거리를 걷다가\n문득 네 생각이 났어."
+  },
+  "fr": {
+    "shots": [
+      ["Une photo de rue,\nune scène d’anime", "Même la nuit, le ciel s’étoile"],
+      ["Chaque coin de rue\ndevient un anime", "Port, gare, lac : redessinés d’un geste"],
+      ["Quelques mots\npour qui vous manque", "Signée, datée et tamponnée"],
+      ["Six styles\nde carte postale", "Instantané, ticket, par avion…"],
+      ["L’IA cadre\npour vous", "Elle trouve ce qui mérite la photo"],
+      ["Épinglez-la\nsur la carte", "Découvrez les coins de rue des autres"]
+    ],
+    "before": "Photo", "after": "Anime",
+    "message": "J’ai marché dans une rue de lumières\net j’ai pensé à toi."
+  },
+  "de": {
+    "shots": [
+      ["Ein Straßenfoto,\neine Anime-Szene", "Auch nachts leuchten die Sterne"],
+      ["Jede Ecke\nwird zum Anime", "Hafen, Bahnhof, See – mit einem Tipp"],
+      ["Ein paar Zeilen\nfür liebe Menschen", "Mit Unterschrift, Datum und Stempel"],
+      ["Sechs Stile\nfür deine Karte", "Sofortbild, Fahrkarte, Luftpost …"],
+      ["Die KI wählt\nden Ausschnitt", "Sie findet, was sich lohnt"],
+      ["Teile deine Ecke\nauf der Karte", "Entdecke Ecken, an denen andere waren"]
+    ],
+    "before": "Foto", "after": "Anime",
+    "message": "Ich lief durch eine Straße voller Lichter\nund dachte an dich."
+  },
+  "es": {
+    "shots": [
+      ["Una foto de la calle,\nuna escena anime", "Hasta de noche brillan las estrellas"],
+      ["Cada esquina,\nun mundo anime", "Puertos, estaciones, lagos: en un toque"],
+      ["Unas palabras\npara alguien especial", "Con firma, fecha y matasellos"],
+      ["Seis estilos\nde postal", "Instantánea, billete, correo aéreo…"],
+      ["La IA encuadra\npor ti", "Encuentra lo que vale la pena"],
+      ["Ponla\nen el mapa", "Mira las esquinas por donde pasaron otros"]
+    ],
+    "before": "Foto", "after": "Anime",
+    "message": "Caminé por una calle llena de luces\ny pensé en ti."
+  },
+  "it": {
+    "shots": [
+      ["Una foto di strada,\nuna scena anime", "Anche di notte si accendono le stelle"],
+      ["Ogni angolo\ndiventa anime", "Porti, stazioni, laghi: con un tocco"],
+      ["Due parole\nper chi ti manca", "Con firma, data e timbro"],
+      ["Sei stili\ndi cartolina", "Istantanea, biglietto, posta aerea…"],
+      ["L’IA inquadra\nper te", "Trova ciò che vale lo scatto"],
+      ["Mettila\nsulla mappa", "Scopri gli angoli visti dagli altri"]
+    ],
+    "before": "Foto", "after": "Anime",
+    "message": "Ho camminato in una strada piena di luci\ne ho pensato a te."
+  },
+  "pt-BR": {
+    "shots": [
+      ["Uma foto da rua,\numa cena de anime", "Até de noite o céu ganha estrelas"],
+      ["Cada esquina,\num mundo anime", "Portos, estações, lagos: num toque"],
+      ["Algumas palavras\npara quem você ama", "Com assinatura, data e carimbo"],
+      ["Seis estilos\nde cartão-postal", "Instantânea, bilhete, correio aéreo…"],
+      ["A IA enquadra\npor você", "Encontra o que vale a foto"],
+      ["Coloque\nno mapa", "Veja as esquinas por onde outros passaram"]
+    ],
+    "before": "Foto", "after": "Anime",
+    "message": "Andei por uma rua cheia de luzes\ne pensei em você."
+  },
+  "pt-PT": {
+    "shots": [
+      ["Uma foto da rua,\numa cena anime", "Até à noite o céu ganha estrelas"],
+      ["Cada esquina,\num mundo anime", "Portos, estações, lagos: num toque"],
+      ["Algumas palavras\npara quem mais gosta", "Com assinatura, data e carimbo"],
+      ["Seis estilos\nde postal", "Instantânea, bilhete, correio aéreo…"],
+      ["A IA enquadra\npor si", "Encontra o que vale a fotografia"],
+      ["Coloque-o\nno mapa", "Veja as esquinas por onde outros passaram"]
+    ],
+    "before": "Foto", "after": "Anime",
+    "message": "Andei por uma rua cheia de luzes\ne pensei em ti."
+  }
+}

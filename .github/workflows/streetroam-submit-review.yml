@@ -1,0 +1,39 @@
+name: StreetRoam submit for App Review
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Editable App Store version, for example 1.2
+        required: true
+        type: string
+      build:
+        description: App Store eligible build number uploaded by the App Store candidate workflow
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: streetroam-testflight
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    if: github.repository == 'xiaonan33309-bot/corner-postcard' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check the submission script locally
+        run: node --test ci/test-streetroam-submit-review.mjs
+      - name: Attach the build, write release notes and submit for review
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node ci/streetroam-submit-review.mjs

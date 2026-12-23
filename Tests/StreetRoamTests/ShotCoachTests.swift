@@ -1,0 +1,259 @@
+#if DEBUG
+import Foundation
+import XCTest
+#if canImport(UIKit)
+@testable import StreetRoam
+#else
+@testable import Coach
+#endif
+
+final class ShotCoachTests: XCTestCase {
+    private let coach = ShotCoach.self
+
+    /// A standing person, eyes at `eyesX`, head top at `top`, feet at `feet` (nil = out of frame).
+    private func person(eyesX: Double = 0.5, top: Double = 0.12, feet: Double? = 0.9, gaze: Double? = nil) -> PersonReading {
+        let height = (feet ?? 1.15) - top
+        let face = CGRect(x: eyesX - 0.04, y: top + 0.02, width: 0.08, height: height * 0.11)
+        var joints: [BodyJoint: CGPoint] = [
+            .leftEye: CGPoint(x: eyesX - 0.015, y: face.minY + face.height * 0.4),
+            .rightEye: CGPoint(x: eyesX + 0.015, y: face.minY + face.height * 0.4),
+            .leftShoulder: CGPoint(x: eyesX - 0.07, y: top + height * 0.2),
+            .rightShoulder: CGPoint(x: eyesX + 0.07, y: top + height * 0.2),
+            .leftHip: CGPoint(x: eyesX - 0.05, y: top + height * 0.52),
+            .rightHip: CGPoint(x: eyesX + 0.05, y: top + height * 0.52),
+            .leftKnee: CGPoint(x: eyesX - 0.05, y: top + height * 0.75),
+            .rightKnee: CGPoint(x: eyesX + 0.05, y: top + height * 0.75),
+        ]
+        if let feet {
+            joints[.leftAnkle] = CGPoint(x: eyesX - 0.05, y: feet - height * 0.03)
+            joints[.rightAnkle] = CGPoint(x: eyesX + 0.05, y: feet - height * 0.03)
+        }
+        let body = CGRect(x: eyesX - 0.1, y: top, width: 0.2, height: min(1, feet ?? 1) - top)
+        return PersonReading(body: body, face: face, joints: joints, gaze: gaze)
+    }
+
+    private func level(_ reading: SceneReading) -> SceneReading {
+        var reading = reading
+        reading.roll = 0
+        return reading
+    }
+
+    func testPersonLookingRightGetsRoomInFront() {
+        let reading = level(SceneReading(people: [person(eyesX: 0.5, gaze: 0.8)]))
+        let advice = coach.advise(reading, intent: .person(.fullBody))
+        XCTAssertEqual(advice.recipe, .leadRoom)
+        XCTAssertEqual(Double(advice.keyPoint?.x ?? 0), 0.5, accuracy: 0.001)
+        XCTAssertEqual(Double(advice.target?.x ?? 0), 1.0 / 3.0, accuracy: 0.001)
+    }
+
+    func testPersonIsFocusedOnTheEyes() {
+        let reading = level(SceneReading(people: [person(eyesX: 1.0 / 3.0, gaze: 0.8)]))
+        let advice = coach.advise(reading, intent: .person(.fullBody))
+        XCTAssertEqual(advice.camera.notes.first?.reason, .focusEyes)
+        XCTAssertEqual(Double(advice.camera.focusPoint?.x ?? 0), 1.0 / 3.0, accuracy: 0.001)
+    }
+
+    func testGroupIsCentred() {
+        let people = [person(eyesX: 0.2, top: 0.3, feet: nil), person(eyesX: 0.45, top: 0.3, feet: nil),
+                      person(eyesX: 0.7, top: 0.3, feet: nil), person(eyesX: 0.93, top: 0.3, feet: nil)]
+        let reading = level(SceneReading(people: people))
+        XCTAssertEqual(ShotCoach.intents(for: reading).first, .group)
+        let advice = coach.advise(reading, intent: .group)
+        XCTAssertEqual(advice.recipe, .groupCentred)
+        XCTAssertEqual(Double(advice.target?.x ?? 0), 0.5, accuracy: 0.001)
+        XCTAssertEqual(advice.camera.notes.first?.reason, .focusFaces)
+    }
+
+    func testSunsetHorizonInTheMiddleGoesToTheLowerThird() {
+        var reading = level(SceneReading(horizonTilt: 0, horizonY: 0.5, tags: [.sunset, .sky]))
+        reading.roll = 0
+        let advice = coach.advise(reading, intent: .scenery)
+        XCTAssertEqual(advice.recipe, .skyTwoThirds)
+        XCTAssertEqual(Double(advice.target?.y ?? 0), 2.0 / 3.0, accuracy: 0.001)
+        XCTAssertEqual(advice.camera.whiteBalanceKelvin, 6200)
+        XCTAssertGreaterThan(advice.camera.look.vibrance, 0.1)
+    }
+
+    func testBacklitFaceIsBrightenedAndShadowsLifted() {
+        var stats = LuminanceStats()
+        stats.grid = Array(repeating: 0.85, count: LuminanceStats.columns * LuminanceStats.rows)
+        let face = person(eyesX: 1.0 / 3.0, gaze: 0.8)
+        for row in 0 ..< LuminanceStats.rows {
+            for column in 0 ..< LuminanceStats.columns {
+                let cell = CGRect(x: Double(column) / 9, y: Double(row) / 12, width: 1.0 / 9, height: 1.0 / 12)
+                if cell.intersects(face.face!) { stats.grid[row * LuminanceStats.columns + column] = 0.15 }
+            }
+        }
+        stats.histogram = Array(repeating: 0, count: LuminanceStats.bins)
+        stats.histogram[27] = 1
+        let reading = level(SceneReading(people: [face], luminance: stats))
+        let plan = coach.advise(reading, intent: .person(.fullBody)).camera
+        XCTAssertGreaterThan(plan.exposureBias, 0.3)
+        XCTAssertGreaterThan(plan.look.shadows, 0)
+        XCTAssertTrue(plan.notes.contains { $0.reason == .backlit })
+    }
+
+    func testLinesAndVanishingPointAreFoundInAStreet() {
+        // A grey street: two dark kerbs and two rooflines meeting at (0.5, 0.4), drawn into a 120 x 160 picture.
+        let width = 120, height = 160
+        var pixels = [UInt8](repeating: 170, count: width * height)
+        let vp = (60.0, 64.0)
+        for start in [(0.0, 160.0), (120.0, 160.0), (0.0, 0.0), (120.0, 10.0)] {
+            for step in 0 ... 400 {
+                let t = Double(step) / 400 * 0.85
+                let x = start.0 + (vp.0 - start.0) * t, y = start.1 + (vp.1 - start.1) * t
+                for d in -1 ... 1 {
+                    let xi = Int(x.rounded()) + d, yi = Int(y.rounded())
+                    if xi >= 0, xi < width, yi >= 0, yi < height { pixels[yi * width + xi] = 30 }
+                }
+            }
+        }
+        let lines = LineFinder.lines(in: pixels, width: width, height: height)
+        XCTAssertGreaterThanOrEqual(lines.count, 4)
+        let point = LineFinder.vanishingPoint(of: lines)
+        XCTAssertNotNil(point)
+        XCTAssertEqual(Double(point?.x ?? 0), 0.5, accuracy: 0.05)
+        XCTAssertEqual(Double(point?.y ?? 0), 0.4, accuracy: 0.05)
+    }
+
+    func testStreetWithBalancedLinesPutsTheVanishingPointInTheMiddle() {
+        var reading = level(SceneReading())
+        let vp = CGPoint(x: 0.62, y: 0.45)
+        reading.lines = [LineSegment(a: CGPoint(x: 0, y: 1), b: vp), LineSegment(a: CGPoint(x: 1, y: 1), b: vp),
+                         LineSegment(a: CGPoint(x: 0, y: 0.05), b: vp), LineSegment(a: CGPoint(x: 1, y: 0.1), b: vp)]
+        reading.vanishingPoint = vp
+        let advice = coach.advise(reading, intent: .street)
+        XCTAssertEqual(advice.recipe, .vanishingCentre)
+        XCTAssertEqual(Double(advice.target?.x ?? 0), 0.5, accuracy: 0.001)
+        XCTAssertEqual(reading.leadingLines.count, 4)
+        XCTAssertEqual(ShotCoach.intents(for: reading).first, .street)
+    }
+
+    func testIntentsFollowWhatIsInFrame() {
+        let one = SceneReading(people: [person()])
+        XCTAssertEqual(ShotCoach.intents(for: one).first, .person(.fullBody))
+        XCTAssertTrue(ShotCoach.intents(for: one).contains(.scenery))
+        XCTAssertEqual(ShotCoach.intents(for: SceneReading(tags: [.sky])).first, .scenery)
+    }
+
+    func testLostPersonIsReportedNotGuessed() {
+        let advice = coach.advise(SceneReading(), intent: .person(.halfBody))
+        XCTAssertTrue(advice.lost)
+        XCTAssertNil(advice.keyPoint)
+    }
+
+    func testLearnedWindowGuidesWhenNothingElseToGoBy() {
+        // A street with no lines and no subject: the trained model picks the window up and to the right.
+        var reading = level(SceneReading())
+        reading.learned = LearnedWindow(centre: CGPoint(x: 0.6, y: 0.4), scale: 0.8)
+        let advice = coach.advise(reading, intent: .street)
+        XCTAssertEqual(advice.recipe, .learned)
+        XCTAssertEqual(advice.keyPoint, CGPoint(x: 0.6, y: 0.4))
+        XCTAssertEqual(advice.target, CGPoint(x: 0.5, y: 0.5))
+        // The viewfinder becomes exactly that window.
+        let (framing, change) = AutoFramer.framing(for: advice, reading: reading)
+        XCTAssertEqual(framing.scale, 0.8, accuracy: 0.001)
+        XCTAssertEqual(Double(framing.centre.x), 0.6, accuracy: 0.001)
+        XCTAssertEqual(Double(framing.centre.y), 0.4, accuracy: 0.001)
+        XCTAssertEqual(change.zoom ?? 0, 1.25, accuracy: 0.001)
+    }
+
+    func testLearnedCentredZoomWindowZoomsWithoutMoving() {
+        var reading = level(SceneReading())
+        reading.learned = LearnedWindow(centre: CGPoint(x: 0.5, y: 0.5), scale: 0.64)
+        let advice = coach.advise(reading, intent: .scenery)
+        let (framing, _) = AutoFramer.framing(for: advice, reading: reading)
+        XCTAssertEqual(framing.scale, 0.64, accuracy: 0.001)
+        XCTAssertEqual(Double(framing.centre.x), 0.5, accuracy: 0.001)
+    }
+
+    func testLearnedWholeFrameKeepsThePicture() {
+        var reading = level(SceneReading(tags: [.landscape]))
+        reading.learned = LearnedWindow(centre: CGPoint(x: 0.5, y: 0.5), scale: 1)
+        let advice = coach.advise(reading, intent: .scenery)
+        XCTAssertNil(advice.keyPoint)
+        XCTAssertTrue(AutoFramer.framing(for: advice, reading: reading).0.isIdentity)
+    }
+
+    func testRulesWinOverTheModelWhenThereIsAHorizon() {
+        var reading = level(SceneReading(horizonTilt: 0, horizonY: 0.5, tags: [.sky]))
+        reading.learned = LearnedWindow(centre: CGPoint(x: 0.32, y: 0.32), scale: 0.64)
+        XCTAssertNotEqual(coach.advise(reading, intent: .scenery).recipe, .learned)
+    }
+
+    func testLearnedWindowReadsTheModelsScores() {
+        XCTAssertEqual(LearnedWindow.candidates.count, 33)
+        XCTAssertEqual(LearnedWindow.candidates[4].x, 0.6, accuracy: 1e-9)
+        XCTAssertEqual(LearnedWindow.candidates[4].y, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(LearnedWindow.candidates[32].x, 0.68, accuracy: 1e-9)
+        var scores = [Double](repeating: 0.01, count: 33)
+        scores[17] = 0.5
+        let window = LearnedWindow(scores: scores)
+        XCTAssertEqual(window?.scale, 0.64)
+        XCTAssertEqual(Double(window?.centre.x ?? 0), 0.32, accuracy: 1e-9)
+        XCTAssertEqual(window?.confidence, 0.5)
+        XCTAssertNil(LearnedWindow(scores: [1, 0]))
+    }
+
+    // MARK: Automatic framing
+
+    func testAutoFramingPutsThePersonOnAThirdByZoomingIn() {
+        let reading = level(SceneReading(people: [person(eyesX: 0.5, top: 0.3, feet: 0.8)]))
+        let advice = coach.advise(reading, intent: .person(.fullBody))
+        let (framing, change) = AutoFramer.framing(for: advice, reading: reading)
+        XCTAssertLessThan(framing.scale, 0.97)
+        XCTAssertNotNil(change.zoom)
+        if let key = advice.keyPoint, let target = advice.target {
+            XCTAssertEqual(framing.place(key).x, target.x, accuracy: 0.03)
+        }
+        // The whole person stays in the picture.
+        XCTAssertTrue(AutoFramer.contains(centre: framing.centre, scale: framing.scale, box: reading.people[0].body))
+    }
+
+    func testAutoFramingLevelsATiltedPhone() {
+        var reading = level(SceneReading())
+        reading.roll = 3
+        let advice = coach.advise(reading, intent: .scenery)
+        let (framing, change) = AutoFramer.framing(for: advice, reading: reading)
+        XCTAssertEqual(framing.angle, 3, accuracy: 0.01)
+        XCTAssertEqual(change.levelled ?? 0, 3, accuracy: 0.01)
+        XCTAssertLessThan(framing.scale, 1)
+    }
+
+    func testAutoFramingKeepsEveryoneInAGroup() {
+        let people = [person(eyesX: 0.12, top: 0.25, feet: 0.85), person(eyesX: 0.75, top: 0.25, feet: 0.85)]
+        let reading = level(SceneReading(people: people))
+        let advice = coach.advise(reading, intent: .group)
+        let (framing, _) = AutoFramer.framing(for: advice, reading: reading)
+        let all = people.map(\.body).reduce(people[0].body) { $0.union($1) }
+        XCTAssertTrue(AutoFramer.contains(centre: framing.centre, scale: framing.scale, box: all.insetBy(dx: -0.02, dy: -0.02))
+                      || framing.scale >= 0.99)
+    }
+
+    func testAutoFramingNeverZoomsPastTheLimit() {
+        let tiny = level(SceneReading(subjects: [CGRect(x: 0.45, y: 0.45, width: 0.02, height: 0.02)]))
+        let advice = coach.advise(tiny, intent: .subject(CGPoint(x: 0.46, y: 0.46)))
+        let (framing, _) = AutoFramer.framing(for: advice, reading: tiny)
+        XCTAssertGreaterThanOrEqual(framing.scale, 1 / AutoFramer.maximumZoom - 0.001)
+        XCTAssertGreaterThanOrEqual(framing.centre.x - framing.scale / 2, -0.001)
+    }
+
+    func testTapsOnTheViewfinderLandOnTheFrame() {
+        let plain = Framing.identity
+        XCTAssertEqual(plain.framePoint(fromView: CGPoint(x: 0.2, y: 0.7)).x, 0.2, accuracy: 0.0001)
+        let zoomed = Framing(centre: CGPoint(x: 0.6, y: 0.4), scale: 0.5, angle: 0)
+        let point = zoomed.framePoint(fromView: CGPoint(x: 1, y: 0))
+        XCTAssertEqual(point.x, 0.85, accuracy: 0.0001)
+        XCTAssertEqual(point.y, 0.15, accuracy: 0.0001)
+        // Turned, the middle stays the middle.
+        let turned = Framing(centre: CGPoint(x: 0.5, y: 0.5), scale: 0.8, angle: 4)
+        XCTAssertEqual(turned.framePoint(fromView: CGPoint(x: 0.5, y: 0.5)).y, 0.5, accuracy: 0.0001)
+    }
+
+    func testTurnedWindowStaysInsideTheFrame() {
+        let centre = AutoFramer.window(scale: 0.7, angle: 5, key: CGPoint(x: 0.95, y: 0.5), target: CGPoint(x: 0.66, y: 0.5))
+        let s = sin(5 * Double.pi / 180), c = cos(5 * Double.pi / 180)
+        XCTAssertLessThanOrEqual(Double(centre.x) + 0.35 * (c + s / AutoFramer.aspect), 1.0001)
+    }
+}
+#endif

@@ -1,0 +1,11 @@
+AnimeTurbo (Corner Postcard / 街角明信片 one-step anime drawing model)
+
+This Stability AI Model is licensed under the Stability AI Community License, Copyright © Stability AI Ltd. All Rights Reserved.
+
+Powered by Stability AI.
+
+The attribution above applies to the Stability AI Materials: SD-Turbo (stabilityai/sd-turbo), whose UNet, VAE and text encoder weights are contained in this model.
+
+Modifications: this is a Derivative Work. The SD-Turbo weights were modified by StreetRoam as follows: low-rank adaptation (LoRA) fine-tuning of the UNet and VAE decoder for one-step photo-to-anime image translation, added skip connections from the VAE encoder to the VAE decoder (pix2pix-turbo style), the text prompt was fixed and precomputed, and the result was converted to Core ML with 6-bit palettized weights.
+
+The full Stability AI Community License Agreement is provided in LICENSE-StabilityAI.md.

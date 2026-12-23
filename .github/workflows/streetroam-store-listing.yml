@@ -1,0 +1,66 @@
+name: StreetRoam App Store listing
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: version = create the editable App Store version; replace = withdraw the version in review and reuse it; listing = write names, texts and screenshots
+        required: true
+        type: choice
+        options: [version, replace, listing]
+      version:
+        description: App Store version, for example 2.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: streetroam-testflight
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.repository == 'xiaonan33309-bot/corner-postcard' && github.ref == 'refs/heads/main' && inputs.mode != 'listing'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare the editable App Store version
+        env:
+          MODE: ${{ inputs.mode }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node ci/streetroam-store-listing.mjs "$MODE"
+
+  listing:
+    if: github.repository == 'xiaonan33309-bot/corner-postcard' && github.ref == 'refs/heads/main' && inputs.mode == 'listing'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check the listing script locally
+        run: node --test ci/test-streetroam-store-listing.mjs
+      - name: Draw the 6.9-inch promo images
+        run: |
+          python3 -m pip install --quiet pillow==11.3.0
+          python3 ci/store-listing/compose_screens.py "$RUNNER_TEMP/shots"
+      - if: github.event.repository.private
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: store-screenshots
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
+      - name: Write names, texts, review notes and screenshots
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node ci/streetroam-store-listing.mjs listing "$RUNNER_TEMP/shots"

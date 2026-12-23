@@ -1,0 +1,78 @@
+name: StreetRoam App Store candidate
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Serialize build-number allocation and signing with the existing internal workflow.
+concurrency:
+  group: streetroam-testflight
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'xiaonan33309-bot/corner-postcard' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.apple.outputs.version }}
+      build: ${{ steps.apple.outputs.build }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check App Store planning and delivery locally
+        run: node --test ci/test-streetroam*.mjs
+      - id: apple
+        name: Read editable iOS version and select an unused build number
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node ci/streetroam-store-plan.mjs
+
+  validate:
+    needs: plan
+    uses: ./.github/workflows/ios.yml
+    with:
+      signed_archive_follows: true
+      store_media: true
+
+  sign:
+    needs: [plan, validate]
+    # macos-26 runners were not acquired three times on 2026-12-14; macos-15 ships Xcode 26.3.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app
+    timeout-minutes: 75
+    environment: streetroam-signing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: archive
+        name: Sign Release without internal test logs and verify the App Store IPA
+        env:
+          RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+          CERT_SHA256: ${{ vars.STREETROAM_CERT_SHA256 }}
+          PROFILE_UUID: ${{ vars.STREETROAM_PROFILE_UUID }}
+          P12_B64: ${{ secrets.STREETROAM_DIST_P12_B64 }}
+          P12_PASSWORD: ${{ secrets.STREETROAM_DIST_P12_PASSWORD }}
+          PROFILE_B64: ${{ secrets.STREETROAM_STORE_PROFILE_B64 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: bash ci/streetroam-sign.sh app-store
+      # In the same job, so the signed app is never kept as an artifact: anyone could download it from a public repository.
+      - name: Deliver the signed IPA and wait for App Store eligibility
+        env:
+          RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          EXPECTED: ${{ steps.archive.outputs.sha256 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node ci/streetroam-upload.mjs "$RUNNER_TEMP/StreetRoam.ipa" app-store

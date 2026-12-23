@@ -1,0 +1,108 @@
+import Foundation
+
+/// Picks characters one at a time from the message model's scores, the same way as `sample()` in
+/// Training/message/student.py: repetition penalty, temperature, then nucleus (top-p) sampling.
+/// Pure Swift, so it is tested without the model.
+struct MessageSampler {
+    static let pad = 0, bos = 1, eos = 2, unk = 3
+    /// Token slots the decoder takes: <bos>, the characters, <eos>, padding.
+    static let maxTokens = 64
+    /// Postcard boxes hold about two lines of 15-17 characters (see PostcardFront), so messages
+    /// are 20-44 characters: two or three short clauses.
+    static let maxCharacters = 44
+    static let minCharacters = 20
+    static let sentenceEnds: Set<Character> = ["。", "？", "！", "…"]
+
+    let vocab: [String]
+    var temperature: Float = 0.8
+    var topP: Float = 0.9
+    var repetitionPenalty: Float = 1.3
+    private let freeToRepeat: Set<Int>
+
+    init(vocab: [String]) {
+        self.vocab = vocab
+        freeToRepeat = Set(vocab.indices.filter { ["，", "。", "、"].contains(vocab[$0]) })
+    }
+
+    /// Writes one message. `scores` returns the model's scores for the token after `tokens`
+    /// (which start with <bos>). Returns nil when the result is not a usable message.
+    func generate<R: RandomNumberGenerator>(using random: inout R, scores: ([Int]) throws -> [Float]) rethrows -> String? {
+        var tokens = [Self.bos]
+        while tokens.count <= Self.maxCharacters {
+            let token = next(after: tokens, scores: try scores(tokens), using: &random)
+            if token == Self.eos { break }
+            tokens.append(token)
+        }
+        return Self.tidy(tokens.dropFirst().map { vocab[$0] }.joined())
+    }
+
+    func next<R: RandomNumberGenerator>(after tokens: [Int], scores: [Float], using random: inout R) -> Int {
+        var logits = scores
+        for banned in [Self.pad, Self.bos, Self.unk] where banned < logits.count { logits[banned] = -.infinity }
+        if tokens.count <= Self.minCharacters, Self.eos < logits.count { logits[Self.eos] = -.infinity }
+        for token in Set(tokens.dropFirst()) where token < logits.count && !freeToRepeat.contains(token) {
+            logits[token] = logits[token] > 0 ? logits[token] / repetitionPenalty : logits[token] * repetitionPenalty
+        }
+        let peak = logits.max() ?? 0
+        var weights = logits.map { exp(($0 - peak) / temperature) }
+        let total = weights.reduce(0, +)
+        weights = weights.map { $0 / total }
+
+        let order = weights.indices.sorted { weights[$0] > weights[$1] }
+        var kept: [Int] = []
+        var mass: Float = 0
+        for index in order where mass < topP {
+            kept.append(index)
+            mass += weights[index]
+        }
+        // Scores that are not numbers (a broken model output) leave nothing to draw from: end the message.
+        guard mass.isFinite, mass > 0 else { return Self.eos }
+        var pick = Float.random(in: 0 ..< mass, using: &random)
+        for index in kept {
+            pick -= weights[index]
+            if pick < 0 { return index }
+        }
+        return kept.last ?? Self.eos
+    }
+
+    /// Cuts the text after its last full sentence and checks the length. Nil when nothing usable is left.
+    /// The last clause stops in the middle of a thought: it ends on a word that needs another after it, or it is only
+    /// "这样的" with a character or two.
+    static func endsOddly(_ text: String) -> Bool {
+        let body = text.reversed().drop { sentenceEnds.contains($0) }
+        guard let last = body.first else { return true }
+        if unfinished.contains(last) { return true }
+        let clause = String(body.prefix { !"，。、；：？！…".contains($0) }.reversed())
+        return clause.count < 2 || ["这样的", "那样的", "这种", "那种", "一种", "所谓"].contains { clause.hasPrefix($0) && clause.count <= $0.count + 2 }
+    }
+
+    private static let unfinished: Set<Character> = ["和", "与", "或", "把", "被", "从", "向", "跟", "很", "更", "最", "将", "以", "因", "而", "但"]
+
+    static func tidy(_ text: String) -> String? {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let end = text.lastIndex(where: { sentenceEnds.contains($0) }) else { return nil }
+        text = String(text[...end])
+        // A last sentence that trails off ("这样的颜。") goes; what is before it stays when it is long enough.
+        while endsOddly(text) {
+            guard let earlier = text.dropLast().lastIndex(where: { sentenceEnds.contains($0) }) else { return nil }
+            text = String(text[...earlier])
+        }
+        guard (minCharacters ... maxCharacters).contains(text.count) else { return nil }
+        return text
+    }
+}
+
+/// A small seeded random number generator (SplitMix64), so a photo can get the same message again in tests.
+struct SeededRandom: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) { state = seed }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}

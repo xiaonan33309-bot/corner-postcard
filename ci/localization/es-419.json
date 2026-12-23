@@ -1,0 +1,21 @@
+{
+ "language": "es-419",
+ "base": "es",
+ "strings": {
+  "出了点问题": "Algo salió mal",
+  "打开设置": "Abrir Configuración",
+  "拍下一处街角，画成动画里的样子，写几句话，寄给想念的人。": "Fotografía una esquina, mírala dibujada como en un anime, agrega unas palabras y envíasela a alguien a quien extrañas.",
+  "拍照": "Tomar foto",
+  "没拍成，请再按一次拍照。": "No se tomó la foto. Vuelve a tocar Tomar foto.",
+  "没有相册写入权限。请在「设置」里允许街角明信片添加照片。": "Sin permiso para agregar fotos. Permite que Esquina Postal agregue fotos en Configuración.",
+  "补上地名": "Agregar un lugar",
+  "车票": "Boleto",
+  "这台设备没有可用的相机，按拍照会用这张示例街景": "No hay cámara disponible. Tomar foto usará esta calle de ejemplo.",
+  "AI 已调好，按快门": "IA lista: toma la foto",
+  "这张旅人证因为违反街角公约，不能再往地图上放明信片。": "Esta tarjeta de viajero no cumplió las normas y ya no puede publicar en el mapa."
+ },
+ "infoPlist": {
+  "NSLocationWhenInUseUsageDescription": "Recuerda dónde se tomó cada foto (con conexión, la convierte en nombre de calle con el servicio de Apple) y muestra postales cercanas en el mapa de esquinas. Solo las postales que tú publicas llevan ubicación, difuminada a la cuadra o la ciudad.",
+  "NSCameraUsageDescription": "Toma una foto y conviértela en una postal de estilo anime en este iPhone. Las fotos nunca se suben."
+ }
+}

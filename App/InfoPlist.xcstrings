@@ -1,0 +1,310 @@
+{
+  "sourceLanguage": "zh-Hans",
+  "strings": {
+    "CFBundleDisplayName": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Straßenecke"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corner Postcard"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esquina Postal"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esquina Postal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coin de Rue"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angolo Postale"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "街角ポストカード"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "길모퉁이 엽서"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esquina Postal"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esquina Postal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "街角明信片"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "街角明信片"
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mach ein Foto und verwandle es auf diesem iPhone in eine Postkarte im Anime-Stil. Fotos werden nie hochgeladen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take a photo and turn it into an anime-style postcard on this iPhone. Photos are never uploaded."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haz una foto y conviértela en una postal de estilo anime en este iPhone. Las fotos nunca se suben."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toma una foto y conviértela en una postal de estilo anime en este iPhone. Las fotos nunca se suben."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prenez une photo et transformez-la en carte postale de style anime sur cet iPhone. Les photos ne sont jamais envoyées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scatta una foto e trasformala in una cartolina in stile anime su questo iPhone. Le foto non vengono mai caricate."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真を撮影し、このiPhone内でアニメ風のポストカードにします。写真はアップロードされません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진을 찍어 이 iPhone에서 애니메이션 풍 엽서로 그려 줍니다. 사진은 업로드되지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tire uma foto e transforme-a em um cartão-postal em estilo anime neste iPhone. As fotos nunca são enviadas."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tire uma fotografia e transforme-a num postal em estilo anime neste iPhone. As fotografias nunca são enviadas."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍一张照片，在本机画成动画风格的明信片。照片不会上传。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍一張照片，在本機畫成動畫風格的明信片。照片不會上傳。"
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merkt sich, wo jedes Foto entstand (online per Apple-Systemdienst als Straßenname) und zeigt Karten in deiner Nähe auf der Eckenkarte. Nur Karten, die du selbst teilst, tragen einen Ort – unscharf auf Häuserblock oder Stadt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remembers where each photo was taken (turned into a street name with Apple's system service when online) and shows postcards near you on the Corner Map. Only postcards you choose to put on the map carry a location, blurred to the street block or the city."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuerda dónde se hizo cada foto (con conexión, la convierte en nombre de calle con el servicio de Apple) y muestra postales cercanas en el mapa de esquinas. Solo las postales que tú publicas llevan ubicación, difuminada a la manzana o la ciudad."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuerda dónde se tomó cada foto (con conexión, la convierte en nombre de calle con el servicio de Apple) y muestra postales cercanas en el mapa de esquinas. Solo las postales que tú publicas llevan ubicación, difuminada a la cuadra o la ciudad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retient où chaque photo a été prise (nom de rue via le service système d’Apple une fois en ligne) et montre les cartes proches sur la carte des coins. Seules les cartes que tu choisis de publier portent un lieu, flouté au quartier ou à la ville."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricorda dove è stata scattata ogni foto (online, il servizio di Apple la trasforma nel nome della via) e mostra le cartoline vicine sulla mappa degli angoli. Solo le cartoline che pubblichi tu hanno un luogo, sfocato all’isolato o alla città."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撮影した場所を記録し（オンライン時は Apple のシステムサービスで通り名に変換）、街角マップで近くのはがきを表示します。位置が付くのは自分で街角マップに載せたはがきだけで、街区または市区町村までぼかされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진을 찍은 위치를 기억하고(온라인일 때 Apple 시스템 서비스로 거리 이름으로 바꿈) 골목 지도에 주변 엽서를 보여 줘요. 직접 지도에 올린 엽서만 블록이나 도시 단위로 흐린 위치가 함께 올라가요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lembra onde cada foto foi tirada (online, vira nome de rua pelo serviço da Apple) e mostra cartões perto de você no mapa de esquinas. Só os cartões que você publica levam local, borrado ao quarteirão ou à cidade."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lembra onde cada foto foi tirada (online, passa a nome de rua pelo serviço da Apple) e mostra postais perto de ti no mapa de esquinas. Só os postais que publicas levam local, desfocado ao quarteirão ou à cidade."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍照时记下所在的位置，有网络时用苹果的系统服务转成街道名；在街角地图上显示你附近的明信片。只有你选择放到街角地图的明信片，才会带上模糊到街区或城市的位置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍照時記下所在的位置，有網路時用 Apple 的系統服務轉成街道名；在街角地圖上顯示你附近的明信片。只有你選擇放到街角地圖的明信片，才會帶上模糊到街區或城市的位置。"
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die ausgewählten Postkarten und Bilder in deiner Fotomediathek sichern."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save the postcards and pictures you choose to your photo library."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar en tu fototeca las postales e imágenes que elijas."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar en tu fototeca las postales e imágenes que elijas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer dans votre photothèque les cartes postales et images que vous choisissez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva nella tua libreria foto le cartoline e le immagini che scegli."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存を選んだポストカードと絵を写真ライブラリに追加します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장하기로 선택한 엽서와 그림을 사진 보관함에 추가합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar na sua fototeca os cartões-postais e imagens que você escolher."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar na sua fototeca os postais e imagens que escolher."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把你选择保存的明信片和画面存进相册。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把你選擇儲存的明信片和畫面存進相簿。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

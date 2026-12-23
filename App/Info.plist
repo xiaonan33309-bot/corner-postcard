@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh-Hans</string>
+	<key>CFBundleDisplayName</key>
+	<string>街角明信片</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>拍一张照片，在本机画成动画风格的明信片。照片不会上传。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>拍照时记下所在的位置，有网络时用苹果的系统服务转成街道名；在街角地图上显示你附近的明信片。只有你选择放到街角地图的明信片，才会带上模糊到街区或城市的位置。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>把你选择保存的明信片和画面存进相册。</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>CornerKai.ttf</string>
+		<string>MrsSaintDelafield-Regular.ttf</string>
+		<string>CormorantGaramond-VF.ttf</string>
+		<string>CormorantGaramond-Italic-VF.ttf</string>
+		<string>Oswald-VF.ttf</string>
+	</array>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>SharedMapContainer</key>
+	<string>iCloud.dev.streetroam.walk</string>
+</dict>
+</plist>

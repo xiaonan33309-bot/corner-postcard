@@ -1,0 +1,99 @@
+name: StreetRoam internal beta (manual signing)
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: iOS marketing version
+        required: true
+        default: '1.1'
+        type: string
+      build:
+        description: iOS build number, or auto to select the next one from Apple
+        required: true
+        default: auto
+        type: string
+      verify_tester_sha256:
+        description: Optional SHA-256 of the normalized internal tester email for access verification
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: streetroam-testflight
+  cancel-in-progress: false
+
+jobs:
+  number:
+    if: github.repository == 'xiaonan33309-bot/corner-postcard' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.apple.outputs.build || inputs.build }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: inputs.build == 'auto'
+        with:
+          persist-credentials: false
+      - id: apple
+        if: inputs.build == 'auto'
+        name: Read occupied iOS build numbers from Apple
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node ci/streetroam-store-plan.mjs internal
+
+  validate:
+    needs: number
+    if: github.repository == 'xiaonan33309-bot/corner-postcard' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ios.yml
+    with:
+      signed_archive_follows: true
+
+  sign:
+    needs: [number, validate]
+    if: github.repository == 'xiaonan33309-bot/corner-postcard' && github.ref == 'refs/heads/main'
+    # macos-26 runners were not acquired three times on 2026-12-14; macos-15 ships Xcode 26.3.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app
+    timeout-minutes: 75
+    environment: streetroam-signing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: package
+        name: Sign, export and verify
+        env:
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+          CERT_SHA256: ${{ vars.STREETROAM_CERT_SHA256 }}
+          PROFILE_UUID: ${{ vars.STREETROAM_PROFILE_UUID }}
+          BUILD: ${{ needs.number.outputs.build }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          P12_B64: ${{ secrets.STREETROAM_DIST_P12_B64 }}
+          P12_PASSWORD: ${{ secrets.STREETROAM_DIST_P12_PASSWORD }}
+          PROFILE_B64: ${{ secrets.STREETROAM_STORE_PROFILE_B64 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: bash ci/streetroam-sign.sh
+      - name: Verify the signed IPA excludes legacy character resources
+        run: |
+          set -euo pipefail
+          entries=$(unzip -Z1 "$RUNNER_TEMP/StreetRoam.ipa")
+          if grep -E '^Payload/StreetRoam\.app/(StreetRoamViolet\.(usdz|poses)$|VioletSurface/)' <<< "$entries"; then
+            exit 1
+          fi
+      # In the same job, so the signed app is never kept as an artifact: anyone could download it from a public repository.
+      - name: Deliver the signed IPA to Apple and to the internal testers
+        env:
+          BUILD: ${{ needs.number.outputs.build }}
+          VERIFY_TESTER_SHA256: ${{ inputs.verify_tester_sha256 }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          INTERNAL_BETA_GROUP: StreetRoam 内测
+          EXPECTED: ${{ steps.package.outputs.sha256 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node ci/streetroam-upload.mjs "$RUNNER_TEMP/StreetRoam.ipa"

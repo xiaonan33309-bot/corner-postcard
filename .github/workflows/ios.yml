@@ -1,0 +1,119 @@
+name: iOS build and tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      language_screens:
+        description: Only walk the main screens in every app language and print previews into the log
+        type: boolean
+        default: false
+      model_memory:
+        description: Only measure what a published model pack costs in memory (its id, for example animeturbo)
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      signed_archive_follows:
+        description: The calling release workflow builds and verifies the device archive
+        type: boolean
+        default: false
+      store_media:
+        description: Verify the public build configuration and export offscreen App Store media
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  model-memory:
+    if: ${{ inputs.model_memory }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download, compile and measure the model
+        env:
+          PACK: ${{ inputs.model_memory }}
+        run: |
+          python3 ci/models/fetch_pack.py "$PACK" "$RUNNER_TEMP/pack"
+          swiftc -O ci/models/measure_model.swift -o "$RUNNER_TEMP/measure"
+          for package in "$RUNNER_TEMP"/pack/*.mlpackage; do
+            xcrun coremlcompiler compile "$package" "$RUNNER_TEMP/compiled" >/dev/null
+            for units in cpu gpu all; do
+              perl -e 'alarm 600; exec @ARGV' "$RUNNER_TEMP/measure" "$RUNNER_TEMP/compiled/$(basename "$package" .mlpackage).mlmodelc" "$units" \
+                || echo "MEASURE $units ended with $?"
+            done
+          done
+  xcode:
+    if: ${{ !inputs.model_memory }}
+    runs-on: macos-15
+    timeout-minutes: ${{ inputs.signed_archive_follows && 40 || 60 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check that every text is translated
+        run: python3 ci/localize_strings.py --check
+      - name: Show Xcode and SDK versions
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+      - name: Build Release for iPhone
+        if: ${{ !inputs.signed_archive_follows }}
+        run: |
+          set -o pipefail
+          xcodebuild -project StreetRoam.xcodeproj -scheme StreetRoam \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/device-build" CODE_SIGNING_ALLOWED=NO \
+            build | tee "$RUNNER_TEMP/device-build.log"
+      - name: Select an available iPhone simulator
+        run: python3 ci/select_ios_simulator.py
+      - name: Compile and run XCTest on iPhone simulator
+        env:
+          INTERNAL_TESTFLIGHT: ${{ inputs.signed_archive_follows || false }}
+          STORE_MEDIA: ${{ inputs.store_media || false }}
+          LANGUAGE_SCREENS: ${{ inputs.language_screens || false }}
+          PRIVATE_LOG: ${{ github.event.repository.private }}
+        run: |
+          set -o pipefail
+          test_args=(-parallel-testing-enabled NO)
+          flags=''
+          if [[ "$LANGUAGE_SCREENS" == "true" ]]; then
+            flags+=' -D STREETROAM_LANGUAGE_SCREENS'
+            test_args+=(-only-testing:StreetRoamUITests/LanguageScreensUITests)
+          elif [[ "$STORE_MEDIA" == "true" ]]; then
+            flags+=' -D STREETROAM_STORE_MEDIA'
+          elif [[ "$INTERNAL_TESTFLIGHT" == "true" ]]; then
+            flags+=' -D STREETROAM_TEST_LOGS'
+          fi
+          # Pictures go into the log only where the log is private.
+          if [[ "$PRIVATE_LOG" == "true" ]]; then flags+=' -D STREETROAM_PRINT_SCREENS'; fi
+          if [[ -n "$flags" ]]; then test_args+=("OTHER_SWIFT_FLAGS=\$(inherited)$flags"); fi
+          xcodebuild -project StreetRoam.xcodeproj -scheme StreetRoam \
+            -configuration Debug -destination "platform=iOS Simulator,id=$ROAM_SIM_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/sim-build" -resultBundlePath "$RUNNER_TEMP/StreetRoam.xcresult" \
+            "${test_args[@]}" test | tee "$RUNNER_TEMP/simulator-test.log"
+      - name: Collect offscreen App Store media
+        if: inputs.store_media
+        run: python3 ci/streetroam-store-media.py
+      - name: Save App Store media for editorial review
+        if: inputs.store_media && github.event.repository.private
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: store-product-media
+          path: ${{ runner.temp }}/streetroam-store-media/*.png
+          retention-days: 7
+          if-no-files-found: error
+      - name: Save Xcode logs and test report
+        if: always() && github.event.repository.private
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode-results
+          path: |
+            ${{ runner.temp }}/device-build.log
+            ${{ runner.temp }}/simulator-test.log
+            ${{ runner.temp }}/StreetRoam.xcresult
+          retention-days: 7

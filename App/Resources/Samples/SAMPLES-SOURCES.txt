@@ -1,0 +1,20 @@
+Sample postcard pictures
+
+Each picture was drawn by FLUX.2 klein 4B (Apache-2.0) from a photo in the PD3M dataset
+(Spawning/PD3M, Wikimedia Commons part), which lists only CC0 or Public Domain Mark images.
+
+Redrawn 2026-12-20 (crisp, high-contrast anime look) at 1536x1024, 4 steps, seed 1, with the round-5 FILM prompts in
+tools/anime-distill/make_prompt.py: SampleAvenue = FILM["people_night"], SampleLightBridge = FILM["night"], the four
+daytime pictures = FILM["day"] without "glistening leaves, small sparkling highlights" and "luminous" (those words
+painted stray star-like sparkles into daytime skies). SampleStation is a daytime picture now: the night prompt painted
+stars on the platform roof.
+
+SampleStation.jpg  PD3M id cde7d2579a1d7b4fec1aa8f02e3a5e27  source https://pd12m.s3.us-west-2.amazonaws.com/images/f669a112-4d96-55e5-aa18-8a35df2c54c1.jpeg
+SampleAvenue.jpg  PD3M id 0cf47bb78f2f63aff788714dffc57584  source https://pd12m.s3.us-west-2.amazonaws.com/images/17e7fbc3-1a96-52ad-b135-835f4a971685.jpeg
+SampleToriiLake.jpg  PD3M id 5cb68ba621c77dcf92f2d365afc51d56  source https://pd12m.s3.us-west-2.amazonaws.com/images/708cd563-910a-5516-a15e-c697fe639a21.jpeg
+SampleShrinePath.jpg  PD3M id 7de78392644b42b637096946aa2e9af3  source https://pd12m.s3.us-west-2.amazonaws.com/images/a7ea29b5-6c3c-5f81-815f-8521d6d71c42.jpeg
+SampleHarbor.jpg  PD3M id c831891ffc3f0af34d3ca51e2f308d97  source https://pd12m.s3.us-west-2.amazonaws.com/images/c61b67c9-14bc-5b6e-9350-96fd92ede272.jpeg
+SampleLightBridge.jpg  PD3M id 081f04dc6a02ca09278bf810182efe72  source https://pd12m.s3.us-west-2.amazonaws.com/images/c795fbc1-0459-525d-a9e1-e6bb40c8db1a.jpeg
+
+The original photos above, downscaled to 1800 px, are also in ci/store-listing/photos (same names without the
+"Sample" prefix): the App Store promo images show them beside the anime pictures as before/after pairs.
