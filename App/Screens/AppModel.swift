@@ -132,8 +132,13 @@ final class AppModel: ObservableObject {
         let writer = messageWriter
         // The message is written from the real photo while the picture is drawn; the user can change it later.
         let message = Task.detached(priority: .utility) { writer?.message(for: photo) }
-        // Where the subject is, so the wide fronts keep it instead of the plain middle.
-        let subject = Task.detached(priority: .utility) { Self.subjectFocus(in: photo) }
+        // Where the subject is, so the wide fronts keep it instead of the plain middle. On a queue of its own: Vision
+        // can take long to start, and must not hold a thread the rest of the drawing needs.
+        let subject = Task.detached(priority: .utility) { () -> FocusPoint? in
+            await withCheckedContinuation { found in
+                DispatchQueue.global(qos: .utility).async { found.resume(returning: Self.subjectFocus(in: photo)) }
+            }
+        }
         let report: @Sendable (Double) -> Void = { [weak self] value in
             Task { @MainActor in self?.advance(value) }
         }
@@ -154,7 +159,8 @@ final class AppModel: ObservableObject {
                 // Encoding the full-size drawing takes a moment: do it off the main thread.
                 let encoded = await Task.detached(priority: .userInitiated) { PostcardStore.encoded(art) }.value
                 let text = await message.value
-                let focus = await subject.value
+                // A finished postcard does not wait long for it: without it the picture sits in the middle.
+                let focus = await Self.value(of: subject, within: .seconds(3))
                 // Nothing is saved once the person has cancelled.
                 try Task.checkCancellation()
                 guard let self else { return }
@@ -285,6 +291,16 @@ final class AppModel: ObservableObject {
                 if self.progress < ceiling { self.progress += (ceiling - self.progress) * 0.02 }
             }
         }
+    }
+
+    /// What a task finds, or nil when it takes longer than `limit`; the task itself goes on.
+    nonisolated static func value<Found: Sendable>(of task: Task<Found?, Never>, within limit: Duration) async -> Found? {
+        let (first, answer) = AsyncStream.makeStream(of: Found?.self)
+        Task { answer.yield(await task.value); answer.finish() }
+        let clock = Task { if (try? await Task.sleep(for: limit)) != nil { answer.yield(nil); answer.finish() } }
+        defer { clock.cancel() }
+        for await found in first { return found }
+        return nil
     }
 
     /// The middle of what draws the eye in a picture (Vision's attention saliency), or nil when nothing stands out.

@@ -583,6 +583,18 @@ final class PostcardTests: XCTestCase {
         XCTAssertNotNil(draft.lineArt)
     }
 
+    func testAPostcardDoesNotWaitLongForItsSubject() async {
+        let quick = Task<Int?, Never> { 7 }
+        let found = await AppModel.value(of: quick, within: .seconds(5))
+        XCTAssertEqual(found, 7)
+        let slow = Task<Int?, Never> { try? await Task.sleep(for: .seconds(60)); return 7 }
+        let start = Date()
+        let late = await AppModel.value(of: slow, within: .milliseconds(200))
+        XCTAssertNil(late)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
+        slow.cancel()
+    }
+
     func testNewPostcardGetsTheWrittenDefaultMessage() async throws {
         struct FixedWriter: MessageWriting {
             func message(for photo: CGImage) -> String? { "雨停了，石板路还湿着。我慢慢走，把这一段路寄给你。" }
