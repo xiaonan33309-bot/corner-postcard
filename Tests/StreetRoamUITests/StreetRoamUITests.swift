@@ -635,12 +635,12 @@ final class StreetRoamUITests: XCTestCase {
             passWelcome(app)
             let dimension = app.descendants(matching: .any).matching(identifier: "map-dimension").firstMatch
             XCTAssertTrue(dimension.waitForExistence(timeout: 15))
-            let map = app.maps.firstMatch
-            XCTAssertTrue(map.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.maps.firstMatch.waitForExistence(timeout: 5))
             sleep(4)
             XCTAssertEqual(dimension.value as? String, "2D", "a few kilometres across is flat")
+            // Not on the map itself: to zoom out, the fingers start at its edges, which lie under the bars.
             func zoom(_ scale: CGFloat) {
-                map.pinch(withScale: scale, velocity: scale > 1 ? 3 : -3)
+                dimension.pinch(withScale: scale, velocity: scale > 1 ? 3 : -3)
                 sleep(2)
             }
             for _ in 0 ..< 8 where dimension.value as? String != "3D" { zoom(2.5) }

@@ -202,13 +202,15 @@ struct MapHomeScreen: View {
     /// How many spans from the middle still count as on screen. Leaning over, the map reaches further.
     private var reach: Double { pitch > 1 ? 1.2 : 0.75 }
 
-    /// Whether a point is on screen now, or close to it: only those pins are drawn.
-    private func isShown(_ point: MapPoint, margin: Double? = nil) -> Bool {
+    /// Whether a point is on screen now, or close to it: only those pins are drawn. `ahead` counts from the middle up
+    /// the screen, `margin` to the other sides.
+    private func isShown(_ point: MapPoint, margin: Double? = nil, ahead: Double? = nil) -> Bool {
         guard let region else { return true }
         let margin = margin ?? reach
         let point = onScreen(point)
         let across = abs(point.longitude - region.center.longitude)
-        return abs(point.latitude - region.center.latitude) <= region.span.latitudeDelta * margin
+        let up = point.latitude - region.center.latitude
+        return up <= region.span.latitudeDelta * (ahead ?? margin) && -up <= region.span.latitudeDelta * margin
             && min(across, 360 - across) <= region.span.longitudeDelta * margin
     }
 
@@ -351,9 +353,10 @@ struct MapHomeScreen: View {
         .mapStyle(.standard(elevation: in3D ? .realistic : .flat, emphasis: in3D ? .automatic : .muted,
                             pointsOfInterest: .excludingAll, showsTraffic: false))
         .overlay {
-            // Which of the two the map is in, for the UI tests: the map itself does not say.
+            // Which of the two the map is in, for the UI tests: the map itself does not say. Their two fingers go here
+            // too, between the bars that lie over the map's top and bottom.
             if !Self.asksForLocation {
-                Color.clear.frame(width: 1, height: 1)
+                Color.clear.frame(width: Self.testPlace == nil ? 1 : 260, height: Self.testPlace == nil ? 1 : 300)
                     .allowsHitTesting(false)
                     .accessibilityElement()
                     .accessibilityIdentifier("map-dimension")
@@ -786,7 +789,8 @@ struct MapHomeScreen: View {
         let all = othersVisible
         if map.manual, let region {
             let middle = MapPoint(latitude: region.center.latitude, longitude: region.center.longitude)
-            return all.filter { isShown($0.point, margin: 0.5) }.sorted { middle.distance(to: $0.point) < middle.distance(to: $1.point) }
+            // Leaning over, the top of the screen lies about one span ahead of the middle.
+            return all.filter { isShown($0.point, margin: 0.5, ahead: pitch > 1 ? 1 : 0.5) }.sorted { middle.distance(to: $0.point) < middle.distance(to: $1.point) }
         }
         guard let center = map.center else { return all }
         let reach = map.radius ?? AutoRange.world
