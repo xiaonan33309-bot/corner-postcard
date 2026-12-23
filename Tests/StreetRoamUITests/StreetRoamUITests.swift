@@ -681,7 +681,12 @@ final class StreetRoamUITests: XCTestCase {
         sleep(2)
         keepScreenshot(app, named: "map-north-ui.png")
 
+        // On this street there is no postcard; the closest is a few streets away.
         let nearby = app.buttons["nearby-card"].firstMatch
+        for _ in 0 ..< 4 where !nearby.exists {
+            app.descendants(matching: .any).matching(identifier: "map-dimension").firstMatch.pinch(withScale: 0.4, velocity: -3)
+            sleep(3)
+        }
         XCTAssertTrue(nearby.waitForExistence(timeout: 10))
         nearby.tap()
         XCTAssertTrue(app.buttons["popup-navigate"].firstMatch.waitForExistence(timeout: 5))
