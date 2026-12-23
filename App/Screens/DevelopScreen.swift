@@ -70,9 +70,6 @@ struct DevelopScreen: View {
             }
             .ignoresSafeArea()
         }
-        // Nothing to touch once the drawing is there: this page fades out over the new postcard, and must not take the
-        // first tap on its buttons.
-        .allowsHitTesting(model.finishedArt == nil)
         .onAppear {
             withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { sweep = 1.3 }
         }
