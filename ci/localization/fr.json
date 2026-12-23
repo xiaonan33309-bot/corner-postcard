@@ -383,7 +383,18 @@
   "我收藏的": "Mes favoris",
   "分享到地图": "Partager sur la carte",
   "在卡片上拖动画面": "Faites glisser l’image",
-  "手动调整": "Manuel"
+  "手动调整": "Manuel",
+  "导航": "Itinéraire",
+  "我的位置": "Ma position",
+  "回到正北": "Nord en haut",
+  "地图跟着手机转": "Orienter la carte avec l’iPhone",
+  "正在找路线": "Recherche de l’itinéraire",
+  "还不知道你在哪里": "Position encore inconnue",
+  "没有找到过去的路线": "Aucun itinéraire trouvé",
+  "用苹果地图导航": "Ouvrir dans Plans",
+  "明信片只公开大概位置，路线到附近为止": "Les cartes n’indiquent qu’un lieu approximatif : l’itinéraire s’arrête à proximité.",
+  "步行 %@ · %@": "À pied %1$@ · %2$@",
+  "开车 %@ · %@": "En voiture %1$@ · %2$@"
  },
  "infoPlist": {
   "CFBundleDisplayName": "Coin de Rue",

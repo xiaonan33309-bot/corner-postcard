@@ -383,7 +383,18 @@
   "我收藏的": "Salvate",
   "分享到地图": "Condividi sulla mappa",
   "在卡片上拖动画面": "Trascina l’immagine",
-  "手动调整": "Manuale"
+  "手动调整": "Manuale",
+  "导航": "Indicazioni",
+  "我的位置": "La mia posizione",
+  "回到正北": "Nord in alto",
+  "地图跟着手机转": "Ruota la mappa con l’iPhone",
+  "正在找路线": "Ricerca del percorso",
+  "还不知道你在哪里": "Posizione non ancora nota",
+  "没有找到过去的路线": "Nessun percorso trovato",
+  "用苹果地图导航": "Apri in Mappe di Apple",
+  "明信片只公开大概位置，路线到附近为止": "Le cartoline indicano solo un luogo approssimativo: il percorso termina nei dintorni.",
+  "步行 %@ · %@": "A piedi %1$@ · %2$@",
+  "开车 %@ · %@": "In auto %1$@ · %2$@"
  },
  "infoPlist": {
   "CFBundleDisplayName": "Angolo Postale",

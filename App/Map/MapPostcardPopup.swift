@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// A postcard opened on the map: a popup over the dimmed, blurred map. The uploader's postcard is shown as they made
-/// it, in their front's own proportions; a slim white bar under it names who sent it, with 收藏 and 分享.
+/// it, in their front's own proportions; a slim white bar under it names who sent it, with 收藏 and 分享, and 导航 leads there.
 /// Swipe for the other postcards of this corner. 举报 reports or blocks.
 struct MapPostcardPopup: View {
     let request: MapHomeScreen.PopupRequest
@@ -167,6 +167,23 @@ struct MapPostcardPopup: View {
     }
 
     private func authorBar(_ postcard: SharedPostcard) -> some View {
+        VStack(spacing: 12) {
+            authorRow(postcard)
+            // The person knows the way to their own corners.
+            if !isOwn(postcard) {
+                DuskButton(title: "导航", systemImage: "arrow.triangle.turn.up.right.diamond") {
+                    map.navigateTo = postcard
+                    close()
+                }
+                .accessibilityIdentifier("popup-navigate")
+            }
+        }
+        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 14)
+        .background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .sensoryFeedback(.selection, trigger: map.isKept(postcard))
+    }
+
+    private func authorRow(_ postcard: SharedPostcard) -> some View {
         HStack(spacing: 10) {
             InitialStamp(nickname: postcard.nickname, size: 44)
             VStack(alignment: .leading, spacing: 4) {
@@ -189,9 +206,6 @@ struct MapPostcardPopup: View {
             }
             barIcon("square.and.arrow.up", label: "分享", identifier: "popup-share") { share(postcard) }
         }
-        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 14)
-        .background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .sensoryFeedback(.selection, trigger: map.isKept(postcard))
     }
 
     private func barIcon(_ systemImage: String, label: LocalizedStringKey, identifier: String,

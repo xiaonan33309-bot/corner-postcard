@@ -12,7 +12,8 @@
   "车票": "Boleto",
   "这台设备没有可用的相机，按拍照会用这张示例街景": "No hay cámara disponible. Tomar foto usará esta calle de ejemplo.",
   "AI 已调好，按快门": "IA lista: toma la foto",
-  "这张旅人证因为违反街角公约，不能再往地图上放明信片。": "Esta tarjeta de viajero no cumplió las normas y ya no puede publicar en el mapa."
+  "这张旅人证因为违反街角公约，不能再往地图上放明信片。": "Esta tarjeta de viajero no cumplió las normas y ya no puede publicar en el mapa.",
+  "开车 %@ · %@": "En auto %1$@ · %2$@"
  },
  "infoPlist": {
   "NSLocationWhenInUseUsageDescription": "Recuerda dónde se tomó cada foto (con conexión, la convierte en nombre de calle con el servicio de Apple) y muestra postales cercanas en el mapa de esquinas. Solo las postales que tú publicas llevan ubicación, difuminada a la cuadra o la ciudad.",

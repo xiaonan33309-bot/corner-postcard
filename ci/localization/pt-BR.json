@@ -383,7 +383,18 @@
   "我收藏的": "Salvos",
   "分享到地图": "Compartilhar no mapa",
   "在卡片上拖动画面": "Arraste a imagem",
-  "手动调整": "Manual"
+  "手动调整": "Manual",
+  "导航": "Como chegar",
+  "我的位置": "Minha localização",
+  "回到正北": "Norte para cima",
+  "地图跟着手机转": "Girar o mapa com o iPhone",
+  "正在找路线": "Procurando o caminho",
+  "还不知道你在哪里": "Localização ainda desconhecida",
+  "没有找到过去的路线": "Nenhum caminho encontrado",
+  "用苹果地图导航": "Abrir no Mapas da Apple",
+  "明信片只公开大概位置，路线到附近为止": "Os postais mostram só um local aproximado; o caminho termina por perto.",
+  "步行 %@ · %@": "A pé %1$@ · %2$@",
+  "开车 %@ · %@": "De carro %1$@ · %2$@"
  },
  "infoPlist": {
   "CFBundleDisplayName": "Esquina Postal",

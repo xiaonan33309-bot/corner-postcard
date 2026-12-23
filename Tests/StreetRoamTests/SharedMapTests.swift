@@ -283,6 +283,81 @@ final class SharedMapTests: XCTestCase {
         XCTAssertNil(AutoRange.busiest([]))
     }
 
+    // MARK: 3D
+
+    func testTheMapStandsUpCloseToTheStreetsAndDoesNotFlicker() {
+        XCTAssertTrue(StreetView3D.isOn(distance: 1_000, before: false))
+        XCTAssertFalse(StreetView3D.isOn(distance: 50_000, before: true))
+        XCTAssertFalse(StreetView3D.isOn(distance: 7_000, before: false), "between the two it stays as it was")
+        XCTAssertTrue(StreetView3D.isOn(distance: 7_000, before: true))
+        // The closest automatic range, 500 m around the person, opens in 3D; 5 km opens flat.
+        let ground = GroundView()
+        func opens(_ radius: Double) -> Bool {
+            let span = radius * 2.4 / 111_320
+            let distance = ground.distance(latitudeSpan: span, longitudeSpan: span / cos(35 * .pi / 180), latitude: 35)
+            return StreetView3D.isOn(distance: distance, before: false)
+        }
+        XCTAssertTrue(opens(500))
+        XCTAssertFalse(opens(5_000))
+    }
+
+    func testGroundViewKeepsTheSameZoomThereAndBack() {
+        var ground = GroundView()
+        ground.learn(distance: 10_000, latitude: 60, latitudeSpan: 6_000 / 111_320, longitudeSpan: 6_000 / 111_320)
+        XCTAssertEqual(ground.scale, 0.6, accuracy: 0.001)
+        XCTAssertEqual(ground.aspect, 0.5, accuracy: 0.001)
+        let spans = ground.spans(distance: 2_000, latitude: 60)
+        XCTAssertEqual(ground.distance(latitudeSpan: spans.latitude, longitudeSpan: spans.longitude, latitude: 60), 2_000, accuracy: 0.1)
+        ground.learn(distance: 10_000_000, latitude: 0, latitudeSpan: 120, longitudeSpan: 160)
+        XCTAssertEqual(ground.scale, 0.6, accuracy: 0.001, "the round earth teaches nothing about streets")
+    }
+
+    func testATurnedMapIsReadAsItLiesOnTheScreen() {
+        let center = MapPoint(latitude: 60, longitude: 10), east = MapPoint(latitude: 60, longitude: 10.02)
+        XCTAssertEqual(GroundView.turned(east, around: center, heading: 0), east)
+        // Looking east, what lies east is up the screen; a degree of longitude is half as long there.
+        let ahead = GroundView.turned(east, around: center, heading: 90)
+        XCTAssertEqual(ahead.latitude, 60.01, accuracy: 0.0001)
+        XCTAssertEqual(ahead.longitude, 10, accuracy: 0.0001)
+        let behind = GroundView.turned(east, around: center, heading: 270)
+        XCTAssertEqual(behind.latitude, 59.99, accuracy: 0.0001)
+        // Looking east, north is on the left.
+        let north = GroundView.turned(MapPoint(latitude: 60.01, longitude: 10), around: center, heading: 90)
+        XCTAssertEqual(north.longitude, 9.98, accuracy: 0.0001)
+    }
+
+    func testRoutesAreOnFootWhenCloseAndFitTheFreePartOfTheScreen() {
+        XCTAssertEqual(RouteRules.modes(distance: 800), [.walk, .drive])
+        XCTAssertEqual(RouteRules.modes(distance: 30_000), [.drive])
+        let english = Locale(identifier: "en_US")
+        XCTAssertEqual(RouteRules.time(5, locale: english), RouteRules.time(60, locale: english), "never zero minutes")
+        XCTAssertTrue(RouteRules.time(3_900, locale: english).contains("5"))
+        let frame = RouteRules.frame(south: 35.65, north: 35.67, west: 139.74, east: 139.75, aspect: 0.46)
+        let top = frame.center.latitude + frame.latitudeSpan / 2, bottom = frame.center.latitude - frame.latitudeSpan / 2
+        XCTAssertLessThan(35.67, top - frame.latitudeSpan * 0.1, "clear of the bar at the top")
+        XCTAssertGreaterThan(35.65, bottom + frame.latitudeSpan * 0.3, "clear of the card at the bottom")
+        XCTAssertGreaterThan(frame.longitudeSpan, 0.01)
+        XCTAssertEqual(RouteRules.frame(south: -80, north: 80, west: -170, east: 170, aspect: 0.46).latitudeSpan, 150)
+    }
+
+    func testFootstepDotsStayInTheBoxAndInPlace() {
+        // A long way through the screen: dots only where the map looks.
+        let way = [MapPoint(latitude: 30, longitude: 121), MapPoint(latitude: 32, longitude: 121)]
+        let center = MapPoint(latitude: 31, longitude: 121)
+        let dots = Footsteps.dots(along: way, spacing: 0.001, center: center, latitudeReach: 0.01, longitudeReach: 0.01)
+        XCTAssertGreaterThan(dots.count, 15)
+        XCTAssertTrue(dots.allSatisfy { abs($0.latitude - 31) <= 0.0101 })
+        let moved = Footsteps.dots(along: way, spacing: 0.001, center: MapPoint(latitude: 31.005, longitude: 121),
+                                   latitudeReach: 0.01, longitudeReach: 0.01)
+        XCTAssertGreaterThan(Set(dots).intersection(moved).count, 10, "the dots do not slide while the map moves")
+        XCTAssertEqual(Footsteps.dots(along: way + way.reversed(), spacing: 0.00001, center: center,
+                                      latitudeReach: 0.01, longitudeReach: 0.01).count, Footsteps.maxDots)
+        XCTAssertTrue(Footsteps.dots(along: way, spacing: 0.001, center: MapPoint(latitude: 31, longitude: 125),
+                                     latitudeReach: 0.01, longitudeReach: 0.01).isEmpty)
+        XCTAssertTrue(Footsteps.dots(along: [center, center], spacing: 0.001, center: center,
+                                     latitudeReach: 0.01, longitudeReach: 0.01).isEmpty)
+    }
+
     // MARK: Pins
 
     func testCloseCardsStackAndPinsAreCapped() {
