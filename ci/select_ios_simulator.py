@@ -82,7 +82,8 @@ def main():
     raw_udid, model, runtime = select_device(inventory, runtimes)
     udid = str(UUID(raw_udid)).upper()
     print(f"Booting {model} on {runtime} ({udid})", flush=True)
-    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=150)
+    # The first start of a new simulator takes several minutes on a busy Mac.
+    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=600)
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
         print(f"ROAM_SIM_UDID={udid}", file=env)
 
