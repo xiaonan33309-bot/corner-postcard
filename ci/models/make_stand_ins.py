@@ -24,17 +24,22 @@ def model(side, kind):
         specs.append(mb.TensorSpec(shape=(1,), dtype=types.fp32))
         inputs.append(ct.TensorType(name="portrait", shape=(1,), dtype=np.float32))
 
+    # Weights too small to see, so that the package has a weight file like the real one.
+    faint = np.linspace(0, 0.01, 3 * side, dtype=np.float32).reshape(1, 3, side, 1)
+
     def negative(photo):
         return mb.sub(x=np.float32(255), y=photo)
 
     if kind == "switch":
         @mb.program(input_specs=specs, opset_version=ct.target.iOS18)
         def program(photo, portrait):
+            photo = mb.add(x=photo, y=faint)
             scene = mb.mul(x=photo, y=mb.sub(x=np.float32(1), y=portrait))
             return mb.add(x=scene, y=mb.mul(x=negative(photo), y=portrait), name="anime")
     else:
         @mb.program(input_specs=specs, opset_version=ct.target.iOS18)
         def program(photo):
+            photo = mb.add(x=photo, y=faint)
             if kind == "portrait":
                 return mb.sub(x=np.float32(255), y=photo, name="anime")
             return mb.mul(x=photo, y=np.float32(1), name="anime")
