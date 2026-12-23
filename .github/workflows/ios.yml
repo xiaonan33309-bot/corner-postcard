@@ -1,4 +1,6 @@
 name: iOS build and tests
+# The release workflows look for "all": ci/tested_run.py.
+run-name: "iOS build and tests: ${{ (inputs.language_screens || inputs.model_memory || inputs.model_install || inputs.only) && 'part' || 'all' }}"
 
 on:
   workflow_dispatch:
@@ -19,6 +21,10 @@ on:
         description: GitHub's Mac to run on; macos-15-intel is another pool, for when macos-15 has none free (xcode-27 has macOS 27, whose Core ML is that of iOS 27)
         type: string
         default: macos-15
+      only:
+        description: Only run these tests, for example StreetRoamTests/ModelPackTests (to try a fix of a failed test)
+        type: string
+        default: ''
       model_function:
         description: With model_memory, the function of a multifunction package to load (default function otherwise)
         type: string
@@ -98,7 +104,7 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks
       - name: Build Release for iPhone
-        if: ${{ !inputs.signed_archive_follows }}
+        if: ${{ !inputs.signed_archive_follows && !inputs.only }}
         run: |
           set -o pipefail
           xcodebuild -project StreetRoam.xcodeproj -scheme StreetRoam \
@@ -112,10 +118,12 @@ jobs:
           INTERNAL_TESTFLIGHT: ${{ inputs.signed_archive_follows || false }}
           STORE_MEDIA: ${{ inputs.store_media || false }}
           LANGUAGE_SCREENS: ${{ inputs.language_screens || false }}
+          ONLY: ${{ inputs.only }}
           PRIVATE_LOG: ${{ github.event.repository.private }}
         run: |
           set -o pipefail
           test_args=(-parallel-testing-enabled NO)
+          if [[ -n "$ONLY" ]]; then test_args+=("-only-testing:$ONLY"); fi
           flags=''
           if [[ "$LANGUAGE_SCREENS" == "true" ]]; then
             flags+=' -D STREETROAM_LANGUAGE_SCREENS'
