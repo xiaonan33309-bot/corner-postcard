@@ -35,6 +35,10 @@ final class SharedMapModel: ObservableObject {
     @Published private(set) var elsewhere = false
     /// The part of the map last on screen, so coming back from the camera finds the map where it was left.
     var shownRegion: MKCoordinateRegion?
+    /// Someone tapped 导航 on this postcard; the map draws the way there.
+    @Published var navigateTo: SharedPostcard?
+    /// How the map's camera distance and the part on screen go together on this phone.
+    var ground = GroundView()
     /// Reports that have not reached the server yet; sent again the next time the map loads.
     private var unsent: [String: ReportRules.Reason] = [:]
     /// The newest load wins: an older answer that arrives late is dropped.

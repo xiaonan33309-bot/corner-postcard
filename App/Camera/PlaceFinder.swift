@@ -17,6 +17,8 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     @Published private(set) var fix: GeoPoint?
     /// The person said no to location (or it is restricted): the map starts from the busiest city instead.
     @Published private(set) var denied = false
+    /// Which way the phone points, while the map is open.
+    let heading = PhoneHeading()
     /// Who wants positions now: the map and the camera overlap for a moment when one screen replaces the other, so
     /// one leaving must not stop the other's updates.
     enum Client { case map, camera }
@@ -27,12 +29,14 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         manager.distanceFilter = 30
+        manager.headingFilter = 3
     }
 
     /// Starts following the position. With `askIfNeeded` false it never shows the permission prompt: the
     /// camera opens without one covering the picture, and asks once the first photo is taken.
     func start(for client: Client, askIfNeeded: Bool = true) {
         clients.insert(client)
+        updateHeading()
         switch manager.authorizationStatus {
         case .notDetermined:
             if askIfNeeded { manager.requestWhenInUseAuthorization() }
@@ -45,6 +49,7 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
 
     func stop(for client: Client) {
         clients.remove(client)
+        updateHeading()
         guard clients.isEmpty else { return }
         manager.stopUpdatingLocation()
     }
@@ -67,6 +72,33 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
             self.denied = status == .denied || status == .restricted
             guard !self.clients.isEmpty, status == .authorizedWhenInUse || status == .authorizedAlways else { return }
             self.manager.startUpdatingLocation()
+            self.updateHeading()
+        }
+    }
+
+    /// Only the map shows the direction, and only with the person's position to show it at.
+    private func updateHeading() {
+        if let fixed = Self.testHeading { return heading.degrees = fixed }
+        let allowed = manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways
+        if clients.contains(.map), allowed, CLLocationManager.headingAvailable() {
+            manager.startUpdatingHeading()
+        } else {
+            manager.stopUpdatingHeading()
+            heading.degrees = nil
+        }
+    }
+
+    /// The simulator has no compass; UI tests say where they look: -map-test-heading 60
+    private static let testHeading: Double? = testPoint == nil ? nil
+        : UserDefaults.standard.string(forKey: "map-test-heading").flatMap(Double.init)
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        // Negative: not known. True north needs a position; magnetic north is close enough until there is one.
+        guard newHeading.headingAccuracy >= 0 else { return }
+        let degrees = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+        Task { @MainActor in
+            guard self.clients.contains(.map) else { return }
+            self.heading.degrees = degrees
         }
     }
 

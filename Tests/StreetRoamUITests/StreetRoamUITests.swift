@@ -627,6 +627,85 @@ final class StreetRoamUITests: XCTestCase {
         XCTAssertTrue(withdraw.waitForNonExistence(timeout: 20))
     }
 
+    /// Close to the streets the map stands in 3D by itself, further away it lies flat; no button for it.
+    @MainActor
+    func testTheMapStandsIn3DCloseUpAndLiesFlatFurtherAway() throws {
+        for (name, place) in [("tokyo", "35.6586,139.7454"), ("shanghai", "31.2397,121.4998"), ("london", "51.5007,-0.1246")] {
+            let app = launch("-map-test-place", place)
+            passWelcome(app)
+            let dimension = app.descendants(matching: .any).matching(identifier: "map-dimension").firstMatch
+            XCTAssertTrue(dimension.waitForExistence(timeout: 15))
+            XCTAssertTrue(app.maps.firstMatch.waitForExistence(timeout: 5))
+            sleep(4)
+            XCTAssertEqual(dimension.value as? String, "2D", "a few kilometres across is flat")
+            // Not on the map itself: to zoom out, the fingers start at its edges, which lie under the bars.
+            func zoom(_ scale: CGFloat) {
+                dimension.pinch(withScale: scale, velocity: scale > 1 ? 3 : -3)
+                sleep(2)
+            }
+            for _ in 0 ..< 8 where dimension.value as? String != "3D" { zoom(2.5) }
+            XCTAssertEqual(dimension.value as? String, "3D", "close to the streets it stands up")
+            sleep(4)
+            keepScreenshot(app, named: "map-3d-\(name)-far-ui.png")
+            zoom(2.5)
+            sleep(6)
+            XCTAssertEqual(dimension.value as? String, "3D")
+            keepScreenshot(app, named: "map-3d-\(name)-near-ui.png")
+            for _ in 0 ..< 8 where dimension.value as? String != "2D" { zoom(0.4) }
+            XCTAssertEqual(dimension.value as? String, "2D", "further away it lies flat again")
+            sleep(2)
+            keepScreenshot(app, named: "map-3d-\(name)-flat-ui.png")
+            app.terminate()
+        }
+    }
+
+    /// The second tap on locate turns the map with the phone, the compass puts north back up, and 导航 on a postcard
+    /// draws the way to it.
+    @MainActor
+    func testTheMapTurnsWithThePhoneAndShowsTheWayToAPostcard() throws {
+        let app = launch("-map-test-place", "51.5007,-0.1246", "-map-test-heading", "60")
+        passWelcome(app)
+        let locate = app.buttons["locate"], compass = app.buttons["compass"]
+        XCTAssertTrue(locate.waitForExistence(timeout: 15))
+        sleep(4)
+        XCTAssertFalse(compass.exists, "north is up until the person turns the map")
+        locate.tap()
+        sleep(3)
+        XCTAssertFalse(compass.exists)
+        locate.tap()
+        XCTAssertTrue(compass.waitForExistence(timeout: 5), "the second tap turns the map")
+        sleep(5)
+        keepScreenshot(app, named: "map-following-ui.png")
+        compass.tap()
+        XCTAssertTrue(compass.waitForNonExistence(timeout: 5))
+        sleep(2)
+        keepScreenshot(app, named: "map-north-ui.png")
+
+        // On this street there is no postcard; the closest is a few streets away.
+        let nearby = app.buttons["nearby-card"].firstMatch
+        for _ in 0 ..< 4 where !nearby.exists {
+            app.descendants(matching: .any).matching(identifier: "map-dimension").firstMatch.pinch(withScale: 0.4, velocity: -3)
+            sleep(3)
+        }
+        XCTAssertTrue(nearby.waitForExistence(timeout: 10))
+        nearby.tap()
+        XCTAssertTrue(app.buttons["popup-navigate"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        keepScreenshot(app, named: "map-popup-navigate-ui.png")
+        app.buttons["popup-navigate"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["route-apple-maps"].waitForExistence(timeout: 5))
+        // The way comes over the network; without an answer the card says so and still opens Apple Maps.
+        let summary = app.staticTexts["route-summary"]
+        let answered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", "正在找路线"), object: summary)
+        XCTAssertEqual(XCTWaiter().wait(for: [answered], timeout: 30), .completed)
+        print("ROUTE " + summary.label)
+        sleep(6)
+        keepScreenshot(app, named: "map-route-ui.png")
+        app.buttons["route-close"].tap()
+        XCTAssertTrue(app.buttons["route-apple-maps"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab-world"].isHittable)
+    }
+
     /// Deleting the traveller card asks first, then starts over at the welcome page.
     @MainActor
     func testDeletingTheTravellerCardStartsOver() throws {

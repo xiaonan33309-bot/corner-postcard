@@ -397,7 +397,18 @@
   "可以更新": "Mise à jour dispo",
   "可以照常使用 App。离开 App 后会暂停，回来接着装。": "Vous pouvez utiliser l’app. Si vous la quittez, l’installation s’interrompt et reprend à votre retour.",
   "正在安装 %lld/%lld": "Installation %1$lld/%2$lld",
-  "第 %lld 步，共 %lld 步": "Étape %1$lld sur %2$lld"
+  "第 %lld 步，共 %lld 步": "Étape %1$lld sur %2$lld",
+  "导航": "Itinéraire",
+  "我的位置": "Ma position",
+  "回到正北": "Nord en haut",
+  "地图跟着手机转": "Orienter la carte avec l’iPhone",
+  "正在找路线": "Recherche de l’itinéraire",
+  "还不知道你在哪里": "Position encore inconnue",
+  "没有找到过去的路线": "Aucun itinéraire trouvé",
+  "用苹果地图导航": "Ouvrir dans Plans",
+  "明信片只公开大概位置，路线到附近为止": "Les cartes n’indiquent qu’un lieu approximatif : l’itinéraire s’arrête à proximité.",
+  "步行 %@ · %@": "À pied %1$@ · %2$@",
+  "开车 %@ · %@": "En voiture %1$@ · %2$@"
  },
  "infoPlist": {
   "CFBundleDisplayName": "Coin de Rue",

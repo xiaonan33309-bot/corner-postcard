@@ -397,7 +397,18 @@
   "可以更新": "Update verfügbar",
   "可以照常使用 App。离开 App 后会暂停，回来接着装。": "Du kannst die App weiter nutzen. Verlässt du sie, pausiert die Installation und läuft danach weiter.",
   "正在安装 %lld/%lld": "Installieren %1$lld/%2$lld",
-  "第 %lld 步，共 %lld 步": "Schritt %1$lld von %2$lld"
+  "第 %lld 步，共 %lld 步": "Schritt %1$lld von %2$lld",
+  "导航": "Route",
+  "我的位置": "Mein Standort",
+  "回到正北": "Norden oben",
+  "地图跟着手机转": "Karte mit dem iPhone drehen",
+  "正在找路线": "Route wird gesucht",
+  "还不知道你在哪里": "Standort noch unbekannt",
+  "没有找到过去的路线": "Keine Route gefunden",
+  "用苹果地图导航": "In Apple Karten öffnen",
+  "明信片只公开大概位置，路线到附近为止": "Postkarten zeigen nur den ungefähren Ort, die Route endet in der Nähe.",
+  "步行 %@ · %@": "Zu Fuß %1$@ · %2$@",
+  "开车 %@ · %@": "Mit dem Auto %1$@ · %2$@"
  },
  "infoPlist": {
   "CFBundleDisplayName": "Straßenecke",

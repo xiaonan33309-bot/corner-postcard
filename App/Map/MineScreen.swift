@@ -76,6 +76,8 @@ struct MineScreen: View {
         }
         .background(Quiet.mist.ignoresSafeArea())
         .task(id: store.latest?.id) { await loadCardPicture() }
+        // 导航 on a kept postcard: the way is drawn on the map under this page.
+        .onChange(of: map.navigateTo) { _, target in if target != nil { close() } }
         .modifier(SwipeBack(active: inSettings) { show(settings: false) })
         .overlay {
             if let updating {

@@ -110,6 +110,17 @@ final class LanguageScreensUITests: XCTestCase {
                 sleep(1)
             }
         }
+        if nearby.waitForExistence(timeout: 5) {
+            nearby.tap()
+            let navigate = app.buttons["popup-navigate"].firstMatch
+            if navigate.waitForExistence(timeout: 5) {
+                navigate.tap()
+                sleep(8)
+                preview(app, "\(language)-route")
+                app.buttons["route-close"].tap()
+                sleep(1)
+            }
+        }
         if app.buttons["mine"].waitForExistence(timeout: 5) { app.buttons["mine"].tap() }
         if app.buttons["mine-close"].waitForExistence(timeout: 8) {
             sleep(1)

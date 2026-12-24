@@ -397,7 +397,18 @@
   "可以更新": "Aggiornabile",
   "可以照常使用 App。离开 App 后会暂停，回来接着装。": "Puoi continuare a usare l’app. Se esci, l’installazione si ferma e riprende al tuo ritorno.",
   "正在安装 %lld/%lld": "Installazione %1$lld/%2$lld",
-  "第 %lld 步，共 %lld 步": "Passaggio %1$lld di %2$lld"
+  "第 %lld 步，共 %lld 步": "Passaggio %1$lld di %2$lld",
+  "导航": "Indicazioni",
+  "我的位置": "La mia posizione",
+  "回到正北": "Nord in alto",
+  "地图跟着手机转": "Ruota la mappa con l’iPhone",
+  "正在找路线": "Ricerca del percorso",
+  "还不知道你在哪里": "Posizione non ancora nota",
+  "没有找到过去的路线": "Nessun percorso trovato",
+  "用苹果地图导航": "Apri in Mappe di Apple",
+  "明信片只公开大概位置，路线到附近为止": "Le cartoline indicano solo un luogo approssimativo: il percorso termina nei dintorni.",
+  "步行 %@ · %@": "A piedi %1$@ · %2$@",
+  "开车 %@ · %@": "In auto %1$@ · %2$@"
  },
  "infoPlist": {
   "CFBundleDisplayName": "Angolo Postale",

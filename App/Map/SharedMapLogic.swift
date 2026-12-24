@@ -129,6 +129,125 @@ enum AutoRange {
     }
 }
 
+/// The 街角地图 leans over and shows the buildings in 3D once it is as close as a few streets, and lies flat from
+/// further away. There is no button for it: zooming does it.
+enum StreetView3D {
+    static let pitch = 50.0
+    /// Camera distances in metres. Apart, so the map does not go back and forth at the edge between them.
+    static let enter = 6_000.0, leave = 8_000.0
+
+    static func isOn(distance: Double, before: Bool) -> Bool { distance < (before ? leave : enter) }
+}
+
+/// What a camera looks at. Leaning over, the map reports a region that reaches to the horizon; pins, 附近 and
+/// loading go by the part around the middle instead, as large as it would be with the map lying flat.
+struct GroundView {
+    /// Metres of ground from the top of the screen to the bottom, for each metre of camera distance.
+    var scale = 0.54
+    /// Screen width over height.
+    var aspect = 0.46
+    private static let metresPerDegree = 111_320.0
+
+    private static func narrowing(_ latitude: Double) -> Double { max(0.05, cos(latitude * .pi / 180)) }
+
+    /// Learns both from what the map shows while it lies flat with north up, close enough for the earth to be level.
+    mutating func learn(distance: Double, latitude: Double, latitudeSpan: Double, longitudeSpan: Double) {
+        guard distance > 0, latitudeSpan > 0, latitudeSpan < 5 else { return }
+        let aspect = longitudeSpan * Self.narrowing(latitude) / latitudeSpan
+        let scale = latitudeSpan * Self.metresPerDegree / distance
+        guard (0.2 ... 3).contains(aspect), (0.2 ... 1.5).contains(scale) else { return }
+        self.aspect = aspect
+        self.scale = scale
+    }
+
+    func spans(distance: Double, latitude: Double) -> (latitude: Double, longitude: Double) {
+        let height = distance * scale / Self.metresPerDegree
+        return (height, height * aspect / Self.narrowing(latitude))
+    }
+
+    /// Where a point is on the screen of a map turned by `heading`, said as if north were up: further north is
+    /// further up the screen.
+    static func turned(_ point: MapPoint, around center: MapPoint, heading: Double) -> MapPoint {
+        guard abs(heading.remainder(dividingBy: 360)) > 0.5 else { return point }
+        let angle = heading * .pi / 180, narrowing = Self.narrowing(center.latitude)
+        let east = (point.longitude - center.longitude).remainder(dividingBy: 360) * narrowing
+        let north = point.latitude - center.latitude
+        return MapPoint(latitude: center.latitude + east * sin(angle) + north * cos(angle),
+                        longitude: center.longitude + (east * cos(angle) - north * sin(angle)) / narrowing)
+    }
+
+    /// How far away the camera has to be to get both spans on screen.
+    func distance(latitudeSpan: Double, longitudeSpan: Double, latitude: Double) -> Double {
+        max(latitudeSpan, longitudeSpan * Self.narrowing(latitude) / aspect) * Self.metresPerDegree / scale
+    }
+}
+
+/// The way to someone's corner.
+enum RouteRules {
+    enum Mode { case walk, drive }
+
+    /// What to ask for, in order: on foot when it is close, by car when it is not or when there is no footpath.
+    static func modes(distance: Double) -> [Mode] { distance <= 3_000 ? [.walk, .drive] : [.drive] }
+
+    /// "12 min", "1 h 5 min"; never less than a minute.
+    static func time(_ seconds: Double, locale: Locale = .autoupdatingCurrent) -> String {
+        let minutes = max(1, (seconds / 60).rounded())
+        return Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated).locale(locale))
+    }
+
+    /// The part of the map that shows the whole way between the bars at the top and the card at the bottom, which
+    /// together cover about half the screen. `aspect` is the screen's width over its height.
+    static func frame(south: Double, north: Double, west: Double, east: Double, aspect: Double) -> (center: MapPoint, latitudeSpan: Double, longitudeSpan: Double) {
+        let middle = (south + north) / 2, narrowing = max(0.05, cos(middle * .pi / 180))
+        let wide = max((east - west) * 1.4, 0.002)
+        let tall = min(max((north - south) * 1.3 / 0.5, wide * narrowing / aspect), 150)
+        // The free part of the screen lies above its middle.
+        return (MapPoint(latitude: max(-85, middle - tall * 0.09), longitude: (west + east) / 2), tall, min(wide, 340))
+    }
+}
+
+/// The dotted footsteps in 3D: a line drawn on the map makes MapKit flatten the ground again, so there they are
+/// single dots.
+enum Footsteps {
+    static let maxDots = 80
+
+    /// Points every `spacing` degrees of latitude along the way, only inside the box around `center`.
+    static func dots(along points: [MapPoint], spacing: Double, center: MapPoint, latitudeReach: Double, longitudeReach: Double) -> [MapPoint] {
+        guard spacing > 0 else { return [] }
+        let narrowing = max(0.05, cos(center.latitude * .pi / 180))
+        var dots: [MapPoint] = []
+        // The same way walked twice has its dots only once.
+        var seen: Set<MapPoint> = []
+        for (from, to) in zip(points, points.dropFirst()) {
+            let dLat = to.latitude - from.latitude, dLon = to.longitude - from.longitude
+            // The part of this leg inside the box, as shares of its length.
+            var start = 0.0, end = 1.0
+            for (origin, delta, middle, reach) in [(from.latitude, dLat, center.latitude, latitudeReach),
+                                                   (from.longitude, dLon, center.longitude, longitudeReach)] {
+                if delta == 0 {
+                    if abs(origin - middle) > reach { end = -1 }
+                    continue
+                }
+                let a = (middle - reach - origin) / delta, b = (middle + reach - origin) / delta
+                start = max(start, min(a, b))
+                end = min(end, max(a, b))
+            }
+            let length = (dLat * dLat + dLon * dLon * narrowing * narrowing).squareRoot()
+            guard start < end, length > spacing else { continue }
+            // Counted from the leg's own start, so the dots stay where they are while the map moves.
+            let step = spacing / length
+            var index = max(1, (start / step).rounded(.up))
+            while index * step <= min(end, 1 - step / 2) {
+                if dots.count == maxDots { return dots }
+                let dot = MapPoint(latitude: from.latitude + dLat * index * step, longitude: from.longitude + dLon * index * step)
+                if seen.insert(dot).inserted { dots.append(dot) }
+                index += 1
+            }
+        }
+        return dots
+    }
+}
+
 /// Postcards close together on the screen become one pin with a count, and the map never shows more than 30 pins.
 enum PinStacker {
     struct Pin: Identifiable, Equatable {

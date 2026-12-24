@@ -4,7 +4,7 @@ import UIKit
 
 /// Where the app opens: the 街角地图. 世界 shows everyone's postcards around the person, as close as it can while
 /// still showing at least eight; 我拍的 shows the person's own check-ins joined by their footsteps (on this phone
-/// only). The bar at the bottom: 打卡册, 拍照, 我的.
+/// only). Close up the map stands in 3D, from further away it is flat. The bar at the bottom: 打卡册, 拍照, 我的.
 struct MapHomeScreen: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var store: PostcardStore
@@ -31,6 +31,21 @@ struct MapHomeScreen: View {
     @State private var fitted: MKCoordinateRegion?
     /// When the app last moved the map; the camera changes that follow are its own until the map has settled there.
     @State private var movedAt: Date?
+    /// Close enough for 3D. The map leans over when this turns on and lies down when it turns off; in between, how it
+    /// leans is up to the person's two fingers.
+    @State private var in3D = false
+    /// Set while the map leans over or lies down by itself: the part it shows meanwhile.
+    @State private var leaning: MKCoordinateRegion?
+    /// How far the map leans now, in degrees.
+    @State private var pitch = 0.0
+    /// Which way is up on the map, in degrees from north, and how far away its camera is.
+    @State private var mapHeading = 0.0
+    @State private var distance = 10_000.0
+    /// The locate button was tapped and the person has not moved the map since: the next tap turns the map with the phone.
+    @State private var centred = false
+    /// The map stands on the person's street and turns with the phone, until they move it themselves.
+    @State private var following = false
+    @StateObject private var routes = RouteFinder()
     @State private var popup: PopupRequest?
     @State private var showingAlbum = false
     @State private var showingMine = false
@@ -49,7 +64,7 @@ struct MapHomeScreen: View {
 
     var body: some View {
         ZStack {
-            mapLayer
+            movingMap
                 .blur(radius: popup == nil ? 0 : 6)
                 .ignoresSafeArea()
             VStack(spacing: 0) {
@@ -94,7 +109,11 @@ struct MapHomeScreen: View {
             guard loadedOnce, old == nil, new != nil, !map.manual else { return }
             Task { await reload() }
         }
-        .onChange(of: tab) { _, _ in fit() }
+        .onChange(of: tab) { _, _ in
+            routes.clear()
+            stopFollowing()
+            fit()
+        }
         .onChange(of: model.phase) { _, phase in
             if phase != .home {
                 showingAlbum = false
@@ -145,8 +164,15 @@ struct MapHomeScreen: View {
     /// UI tests never see the location prompt on the map; the camera still asks after the first photo.
     private static let asksForLocation = !ProcessInfo.processInfo.arguments.contains("-corner-postcard-ui-tests")
 
+    /// UI tests can stand somewhere else, for example to see a city's buildings: -map-test-place 51.5007,-0.1246
+    private static let testPlace: MapPoint? = {
+        guard !asksForLocation, let parts = UserDefaults.standard.string(forKey: "map-test-place")?.split(separator: ","),
+              parts.count == 2, let latitude = Double(parts[0]), let longitude = Double(parts[1]) else { return nil }
+        return MapPoint(latitude: latitude, longitude: longitude)
+    }()
+
     private var userPoint: MapPoint? {
-        location.fix.map { MapPoint(latitude: $0.latitude, longitude: $0.longitude) }
+        Self.testPlace ?? location.fix.map { MapPoint(latitude: $0.latitude, longitude: $0.longitude) }
     }
 
     private var ownPoints: [MapPoint] {
@@ -167,15 +193,31 @@ struct MapHomeScreen: View {
 
     /// One pin covers about a seventh of the screen's height, in steps, so pins keep still while the map is dragged.
     private var cell: Double {
-        pow(2, log2(max(region?.span.latitudeDelta ?? 0.05, 0.0005) / 7).rounded())
+        pow(2, log2(max(region?.span.latitudeDelta ?? 0.05, 0.0005) / 7 / foreshortening).rounded())
     }
 
-    /// Whether a point is on screen now, or close to it: only those pins are drawn.
-    private func isShown(_ point: MapPoint, margin: Double = 0.75) -> Bool {
+    /// Leaning over squeezes the ground from top to bottom, so pins need more of it between them.
+    private var foreshortening: Double { max(0.4, cos(pitch * .pi / 180)) }
+
+    /// How many spans from the middle still count as on screen. Leaning over, the map reaches further.
+    private var reach: Double { pitch > 1 ? 1.2 : 0.75 }
+
+    /// Whether a point is on screen now, or close to it: only those pins are drawn. `ahead` counts from the middle up
+    /// the screen, `margin` to the other sides.
+    private func isShown(_ point: MapPoint, margin: Double? = nil, ahead: Double? = nil) -> Bool {
         guard let region else { return true }
+        let margin = margin ?? reach
+        let point = onScreen(point)
         let across = abs(point.longitude - region.center.longitude)
-        return abs(point.latitude - region.center.latitude) <= region.span.latitudeDelta * margin
+        let up = point.latitude - region.center.latitude
+        return up <= region.span.latitudeDelta * (ahead ?? margin) && -up <= region.span.latitudeDelta * margin
             && min(across, 360 - across) <= region.span.longitudeDelta * margin
+    }
+
+    /// The point as it lies on the screen when the map is turned.
+    private func onScreen(_ point: MapPoint) -> MapPoint {
+        guard let region else { return point }
+        return GroundView.turned(point, around: MapPoint(latitude: region.center.latitude, longitude: region.center.longitude), heading: mapHeading)
     }
 
     /// The person's own cards on screen, those of one block together.
@@ -193,8 +235,8 @@ struct MapHomeScreen: View {
     /// Where a pin hangs from its place: straight above it, or beside it when it would cover one of the `others`.
     private func anchor(_ point: MapPoint, own: Bool, others: [MapPoint]) -> UnitPoint {
         guard let region else { return .bottom }
-        switch PinStacker.side(of: point, own: own, others: others,
-                               latitudeSpan: region.span.latitudeDelta, longitudeSpan: region.span.longitudeDelta) {
+        switch PinStacker.side(of: onScreen(point), own: own, others: others.map(onScreen),
+                               latitudeSpan: region.span.latitudeDelta / foreshortening, longitudeSpan: region.span.longitudeDelta) {
         case .none: return .bottom
         case .left: return UnitPoint(x: 1.08, y: 1)
         case .right: return UnitPoint(x: -0.08, y: 1)
@@ -216,11 +258,52 @@ struct MapHomeScreen: View {
         .annotationTitles(.hidden)
     }
 
+    /// The map with what moves it: the person's fingers, the phone turning, and the way to a postcard.
+    private var movingMap: some View {
+        mapLayer
+            .background {
+                if following { HeadingWatcher(heading: location.heading) { stand(facing: $0) } }
+            }
+            .onChange(of: position.positionedByUser) { _, byUser in
+                // Their fingers are on the map.
+                if byUser { stopFollowing() }
+            }
+            .onChange(of: userPoint) { _, _ in
+                guard following else { return }
+                stand(facing: location.heading.degrees ?? mapHeading)
+                if let region { wanderLoad(region) }
+            }
+            .onChange(of: map.navigateTo) { _, target in
+                guard let target else { return }
+                map.navigateTo = nil
+                navigate(to: target)
+            }
+            .onChange(of: routes.route) { _, route in
+                if let route { show(route) }
+            }
+    }
+
     private var mapLayer: some View {
         let pins = tab == .world ? othersPins : []
         let mine = ownStacks
         return Map(position: $position) {
-            if tab == .world {
+            if let postcard = routes.destination {
+                // Only the way and where it leads.
+                if let route = routes.route {
+                    MapPolyline(route.polyline).stroke(.white, style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
+                    MapPolyline(route.polyline).stroke(Quiet.dusk, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                }
+                Annotation(postcard.place, coordinate: postcard.point.coordinate, anchor: .bottom) {
+                    Button {
+                        popup = PopupRequest(postcards: [postcard], start: postcard.id)
+                    } label: {
+                        StackPin(image: images.image(for: postcard, size: .pin), count: 1)
+                    }
+                    .buttonStyle(PressableStyle())
+                    .accessibilityIdentifier("route-pin")
+                }
+                .annotationTitles(.hidden)
+            } else if tab == .world {
                 ForEach(pins) { pin in
                     Annotation(pin.postcards.first?.place ?? "", coordinate: pin.point.coordinate,
                                anchor: anchor(pin.point, own: false, others: mine.map(\.point))) {
@@ -240,7 +323,16 @@ struct MapHomeScreen: View {
                     ownPin(stack, others: pins.map(\.point))
                 }
             } else {
-                if ownCards.count > 1 {
+                if in3D {
+                    ForEach(footsteps, id: \.self) { dot in
+                        Annotation("", coordinate: dot.coordinate, anchor: .center) {
+                            Circle().fill(Quiet.dusk.opacity(0.7)).frame(width: 4, height: 4)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                        .annotationTitles(.hidden)
+                    }
+                } else if ownCards.count > 1 {
                     MapPolyline(coordinates: ownCards.compactMap { $0.location?.coordinate })
                         .stroke(Quiet.dusk.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [1, 6]))
                 }
@@ -248,30 +340,176 @@ struct MapHomeScreen: View {
                     ownPin(stack)
                 }
             }
-            UserAnnotation()
+            if let place = Self.testPlace {
+                Annotation("", coordinate: place.coordinate, anchor: .center) { PersonDot(heading: location.heading, mapHeading: mapHeading) }
+                    .annotationTitles(.hidden)
+            } else {
+                UserAnnotation(anchor: .center) { _ in PersonDot(heading: location.heading, mapHeading: mapHeading) }
+            }
         }
-        .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: false))
+        // The map's own compass would lie under the locate button; CompassButton takes its place.
+        .mapControls {}
+        // In full colour close up, where parks, water and landmarks are part of the view; muted behind the pins of a city.
+        .mapStyle(.standard(elevation: in3D ? .realistic : .flat, emphasis: in3D ? .automatic : .muted,
+                            pointsOfInterest: .excludingAll, showsTraffic: false))
+        .overlay {
+            // Which of the two the map is in, for the UI tests: the map itself does not say. Their two fingers go here
+            // too, between the bars that lie over the map's top and bottom.
+            if !Self.asksForLocation {
+                Color.clear.frame(width: Self.testPlace == nil ? 1 : 260, height: Self.testPlace == nil ? 1 : 300)
+                    .allowsHitTesting(false)
+                    .accessibilityElement()
+                    .accessibilityIdentifier("map-dimension")
+                    .accessibilityValue(Text(verbatim: in3D && pitch > 1 ? "3D" : "2D"))
+            }
+        }
         .onMapCameraChange(frequency: .onEnd) { context in
-            region = context.region
-            guard tab == .world else { return }
+            let shown = groundRegion(context)
+            region = shown
+            pitch = context.camera.pitch
+            mapHeading = context.camera.heading
+            distance = context.camera.distance
+            // Standing on the person's street, the app moves the map all the time.
+            if following { return }
+            if let leaning {
+                self.leaning = nil
+                // Only the angle changed, and the app changed it.
+                if Self.close(shown, to: leaning, zoom: 1.1) { return }
+            }
             if let movedAt {
-                if let fitted, Self.close(context.region, to: fitted, zoom: 3) {
+                let arrived = fitted.map { Self.close(shown, to: $0, zoom: 3) } ?? false
+                // Still on the way there.
+                if !arrived, Date().timeIntervalSince(movedAt) < 2 { return }
+                self.movedAt = nil
+                if arrived {
                     // The map fitted the region to the screen; what it settled on is what the person's moves are compared to.
-                    self.fitted = context.region
-                    self.movedAt = nil
+                    fitted = shown
+                    lean(context.camera, from: shown)
                     return
                 }
-                // Still on the way there.
-                if Date().timeIntervalSince(movedAt) < 2 { return }
-                self.movedAt = nil
             }
+            lean(context.camera, from: shown)
+            guard tab == .world else { return }
             // Until the first postcards are in, the map has not been handed over to the person yet.
             guard loadedOnce else { return }
-            guard map.manual || fitted == nil || !Self.close(context.region, to: fitted ?? context.region, zoom: 1.35) else { return }
+            guard map.manual || fitted == nil || !Self.close(shown, to: fitted ?? shown, zoom: 1.35) else { return }
             map.manual = true
-            map.shownRegion = context.region
-            wanderLoad(context.region)
+            map.shownRegion = shown
+            wanderLoad(shown)
         }
+    }
+
+    /// The part of the map on screen; leaning over, the part around its middle (see GroundView).
+    private func groundRegion(_ context: MapCameraUpdateContext) -> MKCoordinateRegion {
+        let camera = context.camera
+        let northUp = abs(camera.heading.remainder(dividingBy: 360)) < 1
+        // Turned, the map's own region is the box around the slanted screen; seen from space that hardly matters.
+        guard camera.pitch > 1 || (!northUp && camera.distance < 2_000_000) else {
+            if northUp {
+                map.ground.learn(distance: camera.distance, latitude: context.region.center.latitude,
+                                 latitudeSpan: context.region.span.latitudeDelta, longitudeSpan: context.region.span.longitudeDelta)
+            }
+            return context.region
+        }
+        let spans = map.ground.spans(distance: camera.distance, latitude: camera.centerCoordinate.latitude)
+        return MKCoordinateRegion(center: camera.centerCoordinate,
+                                  span: MKCoordinateSpan(latitudeDelta: spans.latitude, longitudeDelta: spans.longitude))
+    }
+
+    /// Leans the map over when it has come close, and lays it flat again when it has gone further away.
+    private func lean(_ camera: MapCamera, from shown: MKCoordinateRegion) {
+        let close = StreetView3D.isOn(distance: camera.distance, before: in3D)
+        guard close != in3D else { return }
+        in3D = close
+        let target = close ? StreetView3D.pitch : 0
+        // The person may already have it the right way with their own fingers.
+        guard close ? camera.pitch < target - 1 : camera.pitch > 1 else { return }
+        leaning = shown
+        withAnimation(.easeInOut(duration: 0.6)) {
+            position = .camera(MapCamera(centerCoordinate: camera.centerCoordinate, distance: camera.distance,
+                                         heading: camera.heading, pitch: target))
+        }
+    }
+
+    /// Stands on the person's street, looking where the phone points.
+    private func follow() {
+        guard let userPoint, let degrees = location.heading.degrees else { return }
+        following = true
+        // What 附近 and the way back from the camera go by; the automatic range is left behind.
+        map.manual = true
+        distance = min(distance, 1_200)
+        let spans = map.ground.spans(distance: distance, latitude: userPoint.latitude)
+        let shown = MKCoordinateRegion(center: userPoint.coordinate,
+                                       span: MKCoordinateSpan(latitudeDelta: spans.latitude, longitudeDelta: spans.longitude))
+        region = shown
+        map.shownRegion = shown
+        in3D = true
+        leaning = nil
+        movedAt = nil
+        stand(facing: degrees)
+        wanderLoad(shown)
+    }
+
+    private func stand(facing degrees: Double) {
+        guard let userPoint else { return }
+        mapHeading = degrees
+        withAnimation(.linear(duration: 0.3)) {
+            position = .camera(MapCamera(centerCoordinate: userPoint.coordinate, distance: distance, heading: degrees, pitch: StreetView3D.pitch))
+        }
+    }
+
+    private func stopFollowing() {
+        following = false
+        centred = false
+    }
+
+    /// North up again, everything else as it is.
+    private func faceNorth() {
+        following = false
+        guard let region else { return }
+        leaning = region
+        mapHeading = 0
+        withAnimation(.easeInOut(duration: 0.4)) {
+            position = .camera(MapCamera(centerCoordinate: region.center, distance: distance, heading: 0, pitch: pitch))
+        }
+    }
+
+    /// The way to a postcard's corner, drawn on this map.
+    private func navigate(to postcard: SharedPostcard) {
+        wander?.cancel()
+        stopFollowing()
+        location.start(for: .map, askIfNeeded: Self.asksForLocation)
+        withAnimation(Motion.settle) { routes.find(postcard, from: userPoint) }
+    }
+
+    /// All of the way on screen, above the card that says how long it is.
+    private func show(_ route: MKRoute) {
+        let box = MKCoordinateRegion(route.polyline.boundingMapRect)
+        let frame = RouteRules.frame(south: box.center.latitude - box.span.latitudeDelta / 2, north: box.center.latitude + box.span.latitudeDelta / 2,
+                                     west: box.center.longitude - box.span.longitudeDelta / 2, east: box.center.longitude + box.span.longitudeDelta / 2,
+                                     aspect: map.ground.aspect)
+        let region = MKCoordinateRegion(center: frame.center.coordinate,
+                                        span: MKCoordinateSpan(latitudeDelta: frame.latitudeSpan, longitudeDelta: frame.longitudeSpan))
+        // The map stays here when the route is closed.
+        map.manual = true
+        map.shownRegion = region
+        move(to: region)
+    }
+
+    private func closeRoute() {
+        withAnimation(Motion.settle) { routes.clear() }
+        if let region { wanderLoad(region) }
+    }
+
+    /// The footsteps close up, as many as fit on screen.
+    private var footsteps: [MapPoint] {
+        guard let region else { return [] }
+        let narrowing = max(0.05, cos(region.center.latitude * .pi / 180))
+        // Turned, either side of the screen can face either way.
+        let turned = abs(mapHeading.remainder(dividingBy: 360)) > 1
+        return Footsteps.dots(along: ownPoints, spacing: region.span.latitudeDelta / 60,
+                              center: MapPoint(latitude: region.center.latitude, longitude: region.center.longitude),
+                              latitudeReach: region.span.latitudeDelta * reach, longitudeReach: (turned ? region.span.latitudeDelta / narrowing : region.span.longitudeDelta) * reach)
     }
 
     /// The first postcards of this visit: around the person, or where they left the map before the camera opened.
@@ -279,9 +517,7 @@ struct MapHomeScreen: View {
         location.start(for: .map, askIfNeeded: Self.asksForLocation)
         guard !loadedOnce else { return }
         if map.manual, let left = map.shownRegion {
-            fitted = left
-            movedAt = Date()
-            position = .region(left)
+            move(to: left, animated: false)
             loadedOnce = true
             wanderLoad(left)
             return
@@ -309,7 +545,7 @@ struct MapHomeScreen: View {
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
             let middle = MapPoint(latitude: region.center.latitude, longitude: region.center.longitude)
-            await map.loadMore(around: middle, radius: region.span.latitudeDelta * 111_320 * 0.6)
+            await map.loadMore(around: middle, radius: region.span.latitudeDelta * 111_320 * (pitch > 1 ? 1.2 : 0.6))
         }
     }
 
@@ -332,10 +568,21 @@ struct MapHomeScreen: View {
         }
     }
 
-    private func move(to region: MKCoordinateRegion) {
+    private func move(to region: MKCoordinateRegion, animated: Bool = true) {
         fitted = region
         movedAt = Date()
-        withAnimation(.easeInOut(duration: 0.8)) { position = .region(region) }
+        following = false
+        leaning = nil
+        let distance = map.ground.distance(latitudeSpan: region.span.latitudeDelta, longitudeSpan: region.span.longitudeDelta,
+                                       latitude: region.center.latitude)
+        // Close up it arrives in 3D at once, instead of flat first.
+        in3D = StreetView3D.isOn(distance: distance, before: false)
+        pitch = in3D ? StreetView3D.pitch : 0
+        withAnimation(animated ? .easeInOut(duration: 0.8) : nil) {
+            position = in3D
+                ? .camera(MapCamera(centerCoordinate: region.center, distance: distance, heading: 0, pitch: StreetView3D.pitch))
+                : .region(region)
+        }
     }
 
     /// Room for every point, never closer than a few streets.
@@ -365,38 +612,48 @@ struct MapHomeScreen: View {
     // MARK: Top
 
     private var topBar: some View {
-        VStack(spacing: 10) {
-            HStack {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 10) {
                 tabPicker
-                Spacer()
-                RoundIconButton(systemImage: "location", label: "回到我附近") {
-                    wander?.cancel()
-                    if location.denied, Self.asksForLocation { return model.report(LocationService.Problem.denied) }
-                    Task {
-                        location.start(for: .map, askIfNeeded: Self.asksForLocation)
-                        await map.refit(around: userPoint, own: ownPoints)
-                        fit()
-                    }
-                }
-                .accessibilityIdentifier("locate")
-            }
-            // Once the person moves the map themselves there is nothing to explain, unless something went wrong.
-            if tab == .mine || !map.manual || map.failed || !map.service.isLive {
-                HStack {
-                    rangeChip
-                    Spacer()
+                if routes.destination == nil {
+                    // Once the person moves the map themselves there is nothing to explain, unless something went wrong.
+                    if tab == .mine || !map.manual || map.failed || !map.service.isLive { rangeChip }
+                    // Only once there is something of one's own to tell apart.
+                    if !ownCards.isEmpty { pinKey }
                 }
             }
-            // Only once there is something of one's own to tell apart.
-            if !ownCards.isEmpty {
-                HStack {
-                    pinKey
-                    Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            VStack(spacing: 10) {
+                locateButton
+                if abs(mapHeading.remainder(dividingBy: 360)) > 1 {
+                    CompassButton(mapHeading: mapHeading, action: faceNorth).transition(.fade)
                 }
             }
         }
         .padding(.horizontal, 18)
         .padding(.top, 6)
+    }
+
+    /// As in Apple Maps: the first tap goes to the person, the second turns the map with the phone, the third puts
+    /// north back up. The icon says which of the three it is in.
+    private var locateButton: some View {
+        RoundIconButton(systemImage: following ? "location.north.line.fill" : centred ? "location.fill" : "location",
+                        tint: following || centred ? Quiet.dusk : Quiet.ink,
+                        label: following ? "回到正北" : centred ? "地图跟着手机转" : "回到我附近") {
+            if following { return faceNorth() }
+            wander?.cancel()
+            if location.denied, Self.asksForLocation { return model.report(LocationService.Problem.denied) }
+            if centred, location.heading.degrees != nil, userPoint != nil { return follow() }
+            centred = userPoint != nil
+            routes.clear()
+            Task {
+                location.start(for: .map, askIfNeeded: Self.asksForLocation)
+                await map.refit(around: userPoint, own: ownPoints)
+                // They may have tapped again, or moved on, while the postcards came in.
+                if !following, !map.manual { fit() }
+            }
+        }
+        .accessibilityIdentifier("locate")
     }
 
     /// What the marks on the pins mean.
@@ -517,7 +774,11 @@ struct MapHomeScreen: View {
     private var bottomArea: some View {
         VStack(spacing: 12) {
             let nearby = tab == .world ? nearby : []
-            if !nearby.isEmpty { nearbyStrip(nearby) }
+            if routes.destination != nil {
+                RouteCard(finder: routes, close: closeRoute).transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if !nearby.isEmpty {
+                nearbyStrip(nearby)
+            }
             bottomBar
         }
     }
@@ -528,7 +789,8 @@ struct MapHomeScreen: View {
         let all = othersVisible
         if map.manual, let region {
             let middle = MapPoint(latitude: region.center.latitude, longitude: region.center.longitude)
-            return all.filter { isShown($0.point, margin: 0.5) }.sorted { middle.distance(to: $0.point) < middle.distance(to: $1.point) }
+            // Leaning over, the top of the screen lies about one span ahead of the middle.
+            return all.filter { isShown($0.point, margin: 0.5, ahead: pitch > 1 ? 1 : 0.5) }.sorted { middle.distance(to: $0.point) < middle.distance(to: $1.point) }
         }
         guard let center = map.center else { return all }
         let reach = map.radius ?? AutoRange.world
