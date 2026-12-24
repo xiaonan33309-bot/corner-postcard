@@ -305,6 +305,50 @@ final class ModelUpdateTests: XCTestCase {
         XCTAssertNil(updater.library.installedModels.packs["anime"], "the app keeps its own model")
     }
 
+    /// A model published while the app stays in memory is offered when the app is opened again, and looking by hand
+    /// works a second time too.
+    @MainActor
+    func testAModelPublishedLaterIsFoundWithoutRelaunching() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("later-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "later-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FlakyServer.self]
+        func updater(every interval: TimeInterval) -> ModelUpdater {
+            ModelUpdater(library: ModelLibrary(root: root), manifestURL: URL(string: "https://models.invalid/manifest.json")!,
+                         session: URLSession(configuration: configuration), appBuild: 99, defaults: defaults,
+                         downloads: downloads(root), checkInterval: interval)
+        }
+        func finish(_ updater: ModelUpdater) async throws {
+            for _ in 0..<100 where updater.checking { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertFalse(updater.checking)
+        }
+        let file = ModelManifest.File(path: "AnimeStudent.mlpackage/Manifest.json", url: "https://models.invalid/weight.bin",
+                                      size: 10, sha256: String(repeating: "a", count: 64))
+        let pack = ModelManifest.Pack(id: "anime", version: ModelCatalog.anime.bundledVersion + 1,
+                                      interface: ModelCatalog.anime.interface, files: [file])
+        let empty = try JSONEncoder().encode(ModelManifest(schema: 1, packs: []))
+        let filled = try JSONEncoder().encode(ModelManifest(schema: 1, packs: [pack]))
+
+        let often = updater(every: 0), seldom = updater(every: 3600)
+        FlakyServer.reset(file: Data(), failingFrom: nil, manifest: empty)
+        often.check(); seldom.check(force: true)
+        try await finish(often); try await finish(seldom)
+        XCTAssertEqual(often.state, .idle)
+        XCTAssertTrue(seldom.lookedUp)
+
+        FlakyServer.reset(file: Data(), failingFrom: nil, manifest: filled)
+        often.check(); seldom.check()
+        try await finish(often); try await finish(seldom)
+        XCTAssertEqual(often.totalSize, 10, "\(often.state)")
+        XCTAssertEqual(seldom.state, .idle, "not again so soon by itself")
+        seldom.check(force: true)
+        try await finish(seldom)
+        XCTAssertEqual(seldom.totalSize, 10, "\(seldom.state)")
+    }
+
     func testACompiledModelStillToBePreparedIsKept() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("built-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
