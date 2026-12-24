@@ -3,26 +3,26 @@
   "packs": [
     {
       "id": "animeturbo",
-      "version": 4,
+      "version": 5,
       "interface": 3,
       "files": [
         {
           "path": "AnimeTurbo.mlpackage/Data/com.apple.CoreML/model.mlmodel",
-          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v4/animeturbo-v4--AnimeTurbo.mlpackage--Data--com.apple.CoreML--model.mlmodel",
-          "size": 1840031,
-          "sha256": "3f420b9b08af22a4ce436f32e45c821a6f8ace6161a5fe69d2f08f39e90828f7"
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v5/animeturbo-v5--AnimeTurbo.mlpackage--Data--com.apple.CoreML--model.mlmodel",
+          "size": 1840229,
+          "sha256": "8e963456eb00196c57178cd789650a5ac92124e4b31aacc67fbfe17005309a9e"
         },
         {
           "path": "AnimeTurbo.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
-          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v4/animeturbo-v4--AnimeTurbo.mlpackage--Data--com.apple.CoreML--weights--weight.bin",
-          "size": 700256000,
-          "sha256": "7e589d55022ae53fef786b6eb4dcf10bf07461a2a9c3e51e8fc73a9e5c93d314"
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v5/animeturbo-v5--AnimeTurbo.mlpackage--Data--com.apple.CoreML--weights--weight.bin",
+          "size": 701105344,
+          "sha256": "39498f7c0262d1e79a7a6eac6fd5460b2735f462f5f6250b33500c48198e42da"
         },
         {
           "path": "AnimeTurbo.mlpackage/Manifest.json",
-          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v4/animeturbo-v4--AnimeTurbo.mlpackage--Manifest.json",
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v5/animeturbo-v5--AnimeTurbo.mlpackage--Manifest.json",
           "size": 617,
-          "sha256": "c7e3a0b30997de480585848858003692cc3ed420e82c190b78091cd4c46bfab6"
+          "sha256": "c15c35308de21b72b9a5d8f229309a99f9f4a73ba6453a4210a5de3360e647d0"
         }
       ],
       "notes": {
@@ -32,8 +32,8 @@
       },
       "params": {
         "portrait": 1.0
-      }
+      },
+      "minAppBuild": 45
     }
   ]
 }
-

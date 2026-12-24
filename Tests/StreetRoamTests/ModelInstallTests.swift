@@ -11,7 +11,7 @@ final class ModelInstallTests: XCTestCase {
         let system = ProcessInfo.processInfo.operatingSystemVersionString
         // The simulator can read the repository.
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let manifest = try ModelManifest.decode(Data(contentsOf: repository.appendingPathComponent("ci/models/manifests/animeturbo-v4.json")))
+        let manifest = try ModelManifest.decode(Data(contentsOf: repository.appendingPathComponent("ci/models/manifests/animeturbo-v5.json")))
         let pack = try XCTUnwrap(manifest.packs.first { $0.id == ModelCatalog.animeTurbo.id })
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("install-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
