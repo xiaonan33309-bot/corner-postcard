@@ -157,6 +157,44 @@ struct ModelUpdateCard: View {
     }
 }
 
+/// How far a model update is, small on the map from 更新 until the model is in use; a tap opens 我的's page about it.
+struct ModelProgressChip: View {
+    @EnvironmentObject private var updater: ModelUpdater
+    let open: () -> Void
+
+    var body: some View {
+        if updater.isUnderWay {
+            Button(action: open) {
+                HStack(spacing: 7) {
+                    ZStack {
+                        Circle().stroke(Quiet.dusk.opacity(0.2), lineWidth: 2.2)
+                        Circle().trim(from: 0, to: updater.fraction)
+                            .stroke(Quiet.dusk, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 13, height: 13)
+                    Text("AI 模型").foregroundStyle(Quiet.ink.opacity(0.8))
+                    if let progress = updater.progressText {
+                        Text(verbatim: progress).monospacedDigit().foregroundStyle(Quiet.dusk)
+                    }
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .medium)).foregroundStyle(Quiet.secondary)
+                }
+                .font(Quiet.body(12, weight: .medium))
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 30)
+                .background(Quiet.card.opacity(0.94), in: Capsule())
+                .shadow(color: Quiet.ink.opacity(0.08), radius: 8, y: 3)
+                // As easy to hit as a full-size button, though it looks small.
+                .contentShape(Rectangle().inset(by: -7))
+            }
+            .buttonStyle(PressableStyle(scale: 0.98))
+            .accessibilityIdentifier("model-progress")
+            .transition(.opacity)
+        }
+    }
+}
+
 /// A small labelled button for the update card: solid white for the main choice, outlined for the other.
 private struct CardButtonStyle: ButtonStyle {
     let filled: Bool

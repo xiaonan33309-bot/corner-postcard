@@ -506,7 +506,7 @@ struct ModelsSheet: View {
                     ModelUpdateCard(updater: updater)
                 } else {
                     DuskButton(title: updater.lookedUp ? "已经是最新的" : "看看有没有新的", systemImage: "arrow.down.circle",
-                               enabled: !updater.checking && !updater.lookedUp) { updater.check(force: true) }
+                               enabled: !updater.checking) { updater.check(force: true) }
                         .accessibilityIdentifier("models-check")
                 }
                 VStack(spacing: 0) {

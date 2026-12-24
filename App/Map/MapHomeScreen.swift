@@ -49,6 +49,7 @@ struct MapHomeScreen: View {
     @State private var popup: PopupRequest?
     @State private var showingAlbum = false
     @State private var showingMine = false
+    @State private var showingModels = false
     @State private var viewer: HomeScreen.ViewerRequest?
     /// The first postcards are in: only then does a late position fix load them again.
     @State private var loadedOnce = false
@@ -118,6 +119,7 @@ struct MapHomeScreen: View {
             if phase != .home {
                 showingAlbum = false
                 showingMine = false
+                showingModels = false
             }
         }
         .fullScreenCover(isPresented: $showingAlbum) {
@@ -141,6 +143,7 @@ struct MapHomeScreen: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showingModels) { ModelsSheet().presentationDetents([.medium, .large]) }
         .fullScreenCover(item: $viewer) { request in
             AlbumViewer(ids: request.ids, start: request.start, from: .map)
                 .environmentObject(model)
@@ -615,6 +618,7 @@ struct MapHomeScreen: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 10) {
                 tabPicker
+                ModelProgressChip { showingModels = true }
                 if routes.destination == nil {
                     // Once the person moves the map themselves there is nothing to explain, unless something went wrong.
                     if tab == .mine || !map.manual || map.failed || !map.service.isLive { rangeChip }

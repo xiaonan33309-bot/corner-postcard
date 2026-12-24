@@ -55,6 +55,9 @@ final class ModelUpdater: ObservableObject {
     private let session: URLSession
     private let appBuild: Int
     private var lastCheck: Date?
+    /// Least time between two looks by itself. Short, because the app can stay in memory for days, and a model
+    /// published meanwhile should show the next time it is opened; the manifest is only a few kilobytes.
+    private let checkInterval: TimeInterval
     /// Versions not to offer by themselves until a date: a week after 稍后, never again after the person deleted
     /// one. Looking for new models in 我的 always offers them.
     private var postponed: [String: Date] {
@@ -112,8 +115,9 @@ final class ModelUpdater: ObservableObject {
 
     init(library: ModelLibrary = .shared, manifestURL: URL = ModelUpdater.defaultManifestURL,
          session: URLSession? = nil, appBuild: Int? = nil, defaults: UserDefaults = .standard,
-         downloads: ModelDownloads = .shared) {
+         downloads: ModelDownloads = .shared, checkInterval: TimeInterval = 15 * 60) {
         self.downloads = downloads
+        self.checkInterval = checkInterval
         self.defaults = defaults
         let wasTrying = ModelTrial.running(defaults: defaults)
         broken = ModelTrial.broken(defaults: defaults)
@@ -171,10 +175,10 @@ final class ModelUpdater: ObservableObject {
         }
     }
 
-    /// Looks for newer models, at most once every few hours; quietly does nothing when offline.
+    /// Looks for newer models, at most once every `checkInterval`; quietly does nothing when offline.
     func check(force: Bool = false) {
         guard !checking, state == .idle || isFailed else { return }
-        if !force, let lastCheck, Date().timeIntervalSince(lastCheck) < 6 * 3600 { return }
+        if !force, let lastCheck, Date().timeIntervalSince(lastCheck) < checkInterval { return }
         checking = true
         lookedUp = false
         Task {
@@ -239,7 +243,25 @@ final class ModelUpdater: ObservableObject {
     /// Everything 重试 needs is on this iPhone already.
     var keepsFiles: Bool { !interrupted.isEmpty && saved(interrupted) >= interrupted.reduce(0) { $0 + $1.pack.size } }
 
-    /// How the update is going, for the row under 设置与帮助.
+    /// An update the person agreed to and that has not ended: the map shows how far it is (ModelProgressChip).
+    var isUnderWay: Bool {
+        switch state {
+        case .downloading, .installing: return true
+        case .failed: return lostConnection
+        default: return false
+        }
+    }
+
+    /// The part that is done, 0 to 1, of the download or of the steps of the installation.
+    var fraction: Double {
+        switch state {
+        case .downloading(let received, let total): return Double(received) / Double(max(total, 1))
+        case .installing(let step, let count): return Double(step) / Double(max(count, 1))
+        default: return 0
+        }
+    }
+
+    /// How the update is going, for the map and the row under 设置与帮助.
     var progressText: String? {
         switch state {
         case .downloading(let received, let total):

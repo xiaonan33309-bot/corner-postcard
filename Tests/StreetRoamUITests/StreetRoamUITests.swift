@@ -725,7 +725,7 @@ final class StreetRoamUITests: XCTestCase {
         XCTAssertTrue(app.buttons["welcome-start"].waitForExistence(timeout: 10))
     }
 
-    /// A model update asks once on the map; under way it leaves the map alone and shows its progress in the settings.
+    /// A model update asks once on the map; under way it shows its progress small on the map, and in the settings.
     @MainActor
     func testAModelUpdateStaysOutOfTheWay() throws {
         var app = launch("-model-offer")
@@ -745,6 +745,14 @@ final class StreetRoamUITests: XCTestCase {
         keepScreenshot(app, named: "model-banner-ui.png")
         XCTAssertTrue(banner.waitForNonExistence(timeout: 10), "the notice goes by itself")
         XCTAssertFalse(app.buttons["model-update-pause"].exists, "no progress card over the map")
+        let chip = app.buttons["model-progress"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5), "the map says that the update is running")
+        XCTAssertTrue(chip.label.contains("42"), chip.label)
+        keepScreenshot(app, named: "model-progress-map-ui.png")
+        chip.tap()
+        XCTAssertTrue(app.buttons["model-update-pause"].waitForExistence(timeout: 5))
+        app.buttons["models-close"].tap()
+        XCTAssertTrue(app.buttons["model-update-pause"].waitForNonExistence(timeout: 5))
         app.buttons["mine"].tap()
         let settings = app.buttons["settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 8))
