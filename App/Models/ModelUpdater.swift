@@ -243,7 +243,25 @@ final class ModelUpdater: ObservableObject {
     /// Everything 重试 needs is on this iPhone already.
     var keepsFiles: Bool { !interrupted.isEmpty && saved(interrupted) >= interrupted.reduce(0) { $0 + $1.pack.size } }
 
-    /// How the update is going, for the row under 设置与帮助.
+    /// An update the person agreed to and that has not ended: the map shows how far it is (ModelProgressChip).
+    var isUnderWay: Bool {
+        switch state {
+        case .downloading, .installing: return true
+        case .failed: return lostConnection
+        default: return false
+        }
+    }
+
+    /// The part that is done, 0 to 1, of the download or of the steps of the installation.
+    var fraction: Double {
+        switch state {
+        case .downloading(let received, let total): return Double(received) / Double(max(total, 1))
+        case .installing(let step, let count): return Double(step) / Double(max(count, 1))
+        default: return 0
+        }
+    }
+
+    /// How the update is going, for the map and the row under 设置与帮助.
     var progressText: String? {
         switch state {
         case .downloading(let received, let total):
