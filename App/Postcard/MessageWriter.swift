@@ -64,6 +64,7 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
     func message(for photo: CGImage, seed: UInt64) -> String? {
         var random = SeededRandom(seed: seed)
         let seen = look(photo)
+        Trace.shared.add("looked \(seen)")
         if seen.isOfPeople { return placeLine(for: seen.setting, using: &random) }
         guard let models = loadedModels(), let memory = try? encode(photo, with: models.encoder) else { return nil }
         for _ in 0 ..< 4 {

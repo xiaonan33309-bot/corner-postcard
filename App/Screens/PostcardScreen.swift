@@ -111,6 +111,7 @@ struct PostcardScreen: View {
     /// A card just drawn, with a place, not on the map yet: leaving it asks once whether to put it up. By then the
     /// person has seen the picture and chosen its front and words.
     private func leave(to exit: Exit) {
+        Trace.shared.add("leave: place \(draft.card.location != nil) fresh \(model.freshCards.contains(draft.card.id)) published \(map.isPublished(draft.card)) offered \(model.offeredMap.contains(draft.card.id))")
         choosingFront = false
         let card = draft.card
         guard card.location != nil, model.freshCards.contains(card.id), !map.isPublished(card),

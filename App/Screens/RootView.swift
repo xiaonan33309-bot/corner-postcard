@@ -46,6 +46,12 @@ struct RootView: View {
             }
         }
         .overlay(alignment: .top) {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                Text(verbatim: Trace.shared.text).font(.system(size: 1)).opacity(0.02).accessibilityIdentifier("trace")
+            }
+            .allowsHitTesting(false)
+        }
+        .overlay(alignment: .top) {
             // Offered on the map only, never over the camera or a postcard being made.
             if model.phase == .home, travellers.traveller != nil {
                 if let shot = model.waitingShots.first {

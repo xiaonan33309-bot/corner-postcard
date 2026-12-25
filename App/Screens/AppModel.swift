@@ -137,7 +137,8 @@ final class AppModel: ObservableObject {
         // The message is written from the real photo while the picture is drawn; the user can change it later.
         let message = Task.detached(priority: .utility) { () -> String? in
             guard let writer else { return nil }
-            return await Self.apart { writer.message(for: photo) }
+            Trace.shared.add("words begin")
+            return await Self.apart { let text = writer.message(for: photo); Trace.shared.add("words end"); return text }
         }
         // Where the subject is, so the wide fronts keep it instead of the plain middle.
         let find = subjectFinder
@@ -185,6 +186,7 @@ final class AppModel: ObservableObject {
                 guard !Task.isCancelled, case .developing = self.phase else { return }
                 // The place may have been named while the picture was developing.
                 let saved = self.store.cards.first(where: { $0.id == card.id }) ?? card
+                Trace.shared.add("opens")
                 withAnimation(Motion.reveal) {
                     self.phase = .postcard(PostcardDraft(card: saved, art: image, lineArt: lineArt))
                 }
@@ -208,12 +210,14 @@ final class AppModel: ObservableObject {
                   card.message.isEmpty, card.messageSource == nil else { return }
             card.message = text
             card.messageSource = .auto
+            Trace.shared.add("words set")
             withAnimation(Motion.settle) { self.update(card) }
         }
         Task { [weak self] in
             guard let focus = await subject.value, let self,
                   var card = self.store.cards.first(where: { $0.id == id }) else { return }
             card.suggestedFocus = focus
+            Trace.shared.add("subject set")
             if card.focus == nil, !self.settled.contains(id) { card.focus = focus }
             withAnimation(Motion.settle) { self.update(card) }
         }
@@ -543,5 +547,17 @@ struct ErrorAlert: ViewModifier {
             } message: {
                 Text(model.error ?? "")
             }
+    }
+}
+
+/// TEMPORARY, to find why a tap is lost in a UI test. Goes before the merge.
+final class Trace: ObservableObject, @unchecked Sendable {
+    static let shared = Trace()
+    private let lock = NSLock()
+    private var lines: [String] = []
+    var text: String { lock.lock(); defer { lock.unlock() }; return lines.joined(separator: "; ") }
+    func add(_ line: String) {
+        lock.lock(); defer { lock.unlock() }
+        lines.append(String(format: "%.2f ", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000)) + line)
     }
 }
