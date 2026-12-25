@@ -211,6 +211,16 @@ final class AppModel: ObservableObject {
             card.message = text
             card.messageSource = .auto
             Trace.shared.add("words set")
+            // TEMPORARY: words that keep arriving while the new postcard is being tapped.
+            Task { @MainActor in
+                for turn in 0 ..< 60 {
+                    try? await Task.sleep(for: .milliseconds(150))
+                    guard var card = self.store.cards.first(where: { $0.id == id }) else { return }
+                    card.message = text + String(turn)
+                    withAnimation(Motion.settle) { self.update(card) }
+                }
+                Trace.shared.add("storm over")
+            }
             withAnimation(Motion.settle) { self.update(card) }
         }
         Task { [weak self] in
