@@ -65,9 +65,7 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
     /// A few tries with different seeds, in case one draw stops mid-sentence.
     func message(for photo: CGImage, seed: UInt64) -> String? {
         var random = SeededRandom(seed: seed)
-        let people = isOfPeople(photo)
-        Trace.shared.add("looked \(people)")
-        if people { return placeLine(for: setting(photo), using: &random) }
+        if isOfPeople(photo) { return placeLine(for: setting(photo), using: &random) }
         guard let models = loadedModels(), let memory = try? encode(photo, with: models.encoder) else { return nil }
         for _ in 0 ..< 4 {
             if Task.isCancelled { return nil }

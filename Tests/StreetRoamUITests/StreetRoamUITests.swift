@@ -586,9 +586,7 @@ final class StreetRoamUITests: XCTestCase {
             if round == 1 { answerLocationAlert() }
             waitUntilStill(app.buttons["retake"])
             app.buttons["retake"].tap()
-            let asked = app.buttons["prompt-publish"].waitForExistence(timeout: 5)
-            print("TRACE", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000), asked, app.staticTexts["trace"].label)
-            XCTAssertTrue(asked, app.debugDescription)
+            XCTAssertTrue(app.buttons["prompt-publish"].waitForExistence(timeout: 5), app.debugDescription)
             app.buttons[round == 1 ? "prompt-publish" : "prompt-skip"].tap()
         }
         XCTAssertTrue(app.buttons["shutter"].waitForExistence(timeout: 40))

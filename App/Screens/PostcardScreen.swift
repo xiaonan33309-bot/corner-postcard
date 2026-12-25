@@ -97,7 +97,7 @@ struct PostcardScreen: View {
         }
         .onAppear {
             if layout == nil { layout = draft.card.layout }
-            withAnimation(.linear(duration: 6)) { appeared = true } // TEMPORARY: a very slow rise
+            withAnimation(Motion.reveal.delay(0.05)) { appeared = true }
         }
         .onChange(of: layout) { _, value in
             guard let value, value != draft.card.layout else { return }
@@ -111,7 +111,6 @@ struct PostcardScreen: View {
     /// A card just drawn, with a place, not on the map yet: leaving it asks once whether to put it up. By then the
     /// person has seen the picture and chosen its front and words.
     private func leave(to exit: Exit) {
-        Trace.shared.add("leave: place \(draft.card.location != nil) fresh \(model.freshCards.contains(draft.card.id)) published \(map.isPublished(draft.card)) offered \(model.offeredMap.contains(draft.card.id))")
         choosingFront = false
         let card = draft.card
         guard card.location != nil, model.freshCards.contains(card.id), !map.isPublished(card),
