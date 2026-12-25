@@ -750,6 +750,25 @@ final class PostcardTests: XCTestCase {
         XCTAssertNotNil(traditional.message(for: try street(width: 800, height: 600), seed: 7))
     }
 
+    func testAPhotoOfPeopleGetsWordsAboutThePlaceAndEachRewriteDiffers() throws {
+        let photo = try street(width: 800, height: 600)
+        let writer = MessageWriter(traditional: false, bundle: Bundle(for: AppModel.self))
+        writer.isOfPeople = { _ in true }
+        writer.setting = { _ in .night }
+        let allowed = Set(PlaceWords.lines(for: .night) + PlaceWords.lines(for: .anywhere))
+        var last: String?
+        for _ in 0 ..< 30 {
+            let text = try XCTUnwrap(writer.message(for: photo))
+            XCTAssertTrue(allowed.contains(text), text)
+            XCTAssertNotEqual(text, last)
+            last = text
+        }
+        let traditional = MessageWriter(traditional: true, bundle: Bundle(for: AppModel.self))
+        traditional.isOfPeople = writer.isOfPeople
+        traditional.setting = writer.setting
+        XCTAssertFalse(allowed.contains(try XCTUnwrap(traditional.message(for: photo))), "converted")
+    }
+
     func testOnlyMessagesThePersonWroteCountAsWritten() throws {
         let store = PostcardStore(directory: folder)
         var auto = try store.add(art: street())
