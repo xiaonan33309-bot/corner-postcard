@@ -86,6 +86,20 @@ final class StreetRoamUITests: XCTestCase {
         (buttons.count > 1 ? buttons.element(boundBy: 1) : buttons.firstMatch).tap()
     }
 
+    /// The buttons of a new postcard rise into place. A tap aims at where a button was when the test looked, so on a
+    /// slow simulator it misses one that is still moving.
+    @MainActor
+    private func waitUntilStill(_ element: XCUIElement) {
+        var last = CGRect.null
+        for _ in 0 ..< 60 {
+            let now = element.frame
+            if now == last { return }
+            last = now
+            usleep(200_000)
+        }
+        XCTFail("\(element) never stopped moving")
+    }
+
     /// Opens the camera from the map, where the app starts once the traveller card is issued.
     @MainActor
     private func openCamera(_ app: XCUIApplication) {
@@ -570,6 +584,7 @@ final class StreetRoamUITests: XCTestCase {
             app.buttons["shutter"].tap()
             XCTAssertTrue(app.buttons["compose"].waitForExistence(timeout: 90))
             if round == 1 { answerLocationAlert() }
+            waitUntilStill(app.buttons["retake"])
             app.buttons["retake"].tap()
             let asked = app.buttons["prompt-publish"].waitForExistence(timeout: 5)
             print("TRACE", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000), asked, app.staticTexts["trace"].label)
