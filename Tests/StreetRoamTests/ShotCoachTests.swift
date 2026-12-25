@@ -75,7 +75,7 @@ final class ShotCoachTests: XCTestCase {
     }
 
     func testSceneryLookIsStrongEnoughToSee() {
-        // Alex (Dec 25): the adjusted picture must look clearly better than the original, not barely different.
+        // The adjusted picture must look clearly better than the original, not barely different.
         let look = coach.advise(level(SceneReading(horizonTilt: 0, horizonY: 0.5, tags: [.sky])), intent: .scenery).camera.look
         XCTAssertGreaterThanOrEqual(look.contrast, 0.15)
         XCTAssertGreaterThanOrEqual(look.vibrance, 0.4)

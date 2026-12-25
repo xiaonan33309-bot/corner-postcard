@@ -34,8 +34,8 @@ enum CompositionRecipe: Equatable {
     case learned
 }
 
-/// A colour and contrast adjustment for the photo: strong enough to see at a glance next to the original (Alex,
-/// Dec 25: the change must be felt), still believable.
+/// A colour and contrast adjustment for the photo: strong enough to see at a glance next to the original (the
+/// change must be felt), still believable.
 struct ToneLook: Equatable {
     /// -1...1 as CIColorControls takes it, 0 = unchanged.
     var contrast = 0.0
