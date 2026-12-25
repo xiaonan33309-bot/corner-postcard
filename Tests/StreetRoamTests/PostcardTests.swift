@@ -753,7 +753,8 @@ final class PostcardTests: XCTestCase {
     func testAPhotoOfPeopleGetsWordsAboutThePlaceAndEachRewriteDiffers() throws {
         let photo = try street(width: 800, height: 600)
         let writer = MessageWriter(traditional: false, bundle: Bundle(for: AppModel.self))
-        writer.look = { _ in .init(isOfPeople: true, setting: .night) }
+        writer.isOfPeople = { _ in true }
+        writer.setting = { _ in .night }
         let allowed = Set(PlaceWords.lines(for: .night) + PlaceWords.lines(for: .anywhere))
         var last: String?
         for _ in 0 ..< 30 {
@@ -763,7 +764,8 @@ final class PostcardTests: XCTestCase {
             last = text
         }
         let traditional = MessageWriter(traditional: true, bundle: Bundle(for: AppModel.self))
-        traditional.look = writer.look
+        traditional.isOfPeople = writer.isOfPeople
+        traditional.setting = writer.setting
         XCTAssertFalse(allowed.contains(try XCTUnwrap(traditional.message(for: photo))), "converted")
     }
 

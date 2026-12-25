@@ -42,8 +42,10 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
     private var models: Models??
     /// The last line taken from PlaceWords, so that the next one differs.
     private var lastPlaceLine: String?
-    /// Finds the people in a photo and where it was taken. Tests put in their own.
-    var look: @Sendable (CGImage) -> Look = { Look(at: $0) }
+    /// Finds out whether a photo is of people, and where it was taken; the second only when it is needed, for it takes
+    /// long in a simulator. Tests put in their own.
+    var isOfPeople: @Sendable (CGImage) -> Bool = { MessageWriter.showsPeople($0) }
+    var setting: @Sendable (CGImage) -> PlaceWords.Setting = { MessageWriter.setting(of: $0) }
 
     init(traditional: Bool = false, bundle: Bundle = .main) {
         self.traditional = traditional
@@ -63,9 +65,9 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
     /// A few tries with different seeds, in case one draw stops mid-sentence.
     func message(for photo: CGImage, seed: UInt64) -> String? {
         var random = SeededRandom(seed: seed)
-        let seen = look(photo)
-        Trace.shared.add("looked \(seen)")
-        if seen.isOfPeople { return placeLine(for: seen.setting, using: &random) }
+        let people = isOfPeople(photo)
+        Trace.shared.add("looked \(people)")
+        if people { return placeLine(for: setting(photo), using: &random) }
         guard let models = loadedModels(), let memory = try? encode(photo, with: models.encoder) else { return nil }
         for _ in 0 ..< 4 {
             if Task.isCancelled { return nil }
@@ -73,7 +75,7 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
                 try self.scores(after: tokens, memory: memory, decoder: models.decoder)
             }
             if let text = written ?? nil {
-                if PlaceWords.speaksOfPerson(text) { return placeLine(for: seen.setting, using: &random) }
+                if PlaceWords.speaksOfPerson(text) { return placeLine(for: setting(photo), using: &random) }
                 return inScript(text)
             }
         }
@@ -91,12 +93,6 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
     private func inScript(_ text: String) -> String {
         guard traditional else { return text }
         return text.applyingTransform(StringTransform(rawValue: "Hans-Hant"), reverse: false) ?? text
-    }
-
-    /// What decides who writes the message: the model, or PlaceWords for a photo of people.
-    struct Look: Sendable {
-        var isOfPeople: Bool
-        var setting: PlaceWords.Setting
     }
 
     private func loadedModels() -> Models? {
@@ -172,23 +168,27 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
     }
 }
 
-extension MessageWriter.Look {
-    /// Reads the photo with Apple's Vision models on this iPhone. Each request runs on its own, so that one that
-    /// fails does not take the others with it.
-    init(at photo: CGImage) {
+/// Reading the photo with Apple's Vision models on this iPhone. Each request runs on its own, so that one that fails
+/// does not take the other with it.
+extension MessageWriter {
+    static func showsPeople(_ photo: CGImage) -> Bool {
         let handler = VNImageRequestHandler(cgImage: photo, options: [:])
         let faces = VNDetectFaceRectanglesRequest()
+        try? handler.perform([faces])
+        if PlaceWords.isOfPeople(faces: (faces.results ?? []).filter { $0.confidence > 0.5 }.map(\.boundingBox), bodies: []) {
+            return true
+        }
         let bodies = VNDetectHumanRectanglesRequest()
         bodies.upperBodyOnly = false
+        try? handler.perform([bodies])
+        return PlaceWords.isOfPeople(faces: [], bodies: (bodies.results ?? []).filter { $0.confidence > 0.5 }.map(\.boundingBox))
+    }
+
+    static func setting(of photo: CGImage) -> PlaceWords.Setting {
         let classes = VNClassifyImageRequest()
-        for request in [faces, bodies, classes] as [VNRequest] { try? handler.perform([request]) }
-        isOfPeople = PlaceWords.isOfPeople(faces: (faces.results ?? []).filter { $0.confidence > 0.5 }.map(\.boundingBox),
-                                           bodies: (bodies.results ?? []).filter { $0.confidence > 0.5 }.map(\.boundingBox))
+        try? VNImageRequestHandler(cgImage: photo, options: [:]).perform([classes])
         let tags = SceneReader.tags(from: classes.results ?? [])
-        if tags.contains(.night) {
-            setting = .night
-        } else {
-            setting = tags.isDisjoint(with: [.sky, .landscape, .sunset]) ? .anywhere : .outdoors
-        }
+        if tags.contains(.night) { return .night }
+        return tags.isDisjoint(with: [.sky, .landscape, .sunset]) ? .anywhere : .outdoors
     }
 }
