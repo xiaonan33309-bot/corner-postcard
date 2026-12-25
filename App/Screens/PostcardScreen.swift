@@ -97,7 +97,7 @@ struct PostcardScreen: View {
         }
         .onAppear {
             if layout == nil { layout = draft.card.layout }
-            withAnimation(Motion.reveal.delay(0.05)) { appeared = true }
+            withAnimation(.linear(duration: 6)) { appeared = true } // TEMPORARY: a very slow rise
         }
         .onChange(of: layout) { _, value in
             guard let value, value != draft.card.layout else { return }
