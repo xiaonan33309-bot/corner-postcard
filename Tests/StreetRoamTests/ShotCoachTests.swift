@@ -74,6 +74,22 @@ final class ShotCoachTests: XCTestCase {
         XCTAssertGreaterThan(advice.camera.look.vibrance, 0.1)
     }
 
+    func testSceneryLookIsStrongEnoughToSee() {
+        // Alex (Dec 25): the adjusted picture must look clearly better than the original, not barely different.
+        let look = coach.advise(level(SceneReading(horizonTilt: 0, horizonY: 0.5, tags: [.sky])), intent: .scenery).camera.look
+        XCTAssertGreaterThanOrEqual(look.contrast, 0.15)
+        XCTAssertGreaterThanOrEqual(look.vibrance, 0.4)
+    }
+
+    func testBlownSkyKeepsItsColour() {
+        var stats = LuminanceStats()
+        stats.histogram = Array(repeating: 0, count: LuminanceStats.bins)
+        stats.histogram[LuminanceStats.bins / 2] = 0.9
+        stats.histogram[LuminanceStats.bins - 1] = 0.1
+        let reading = level(SceneReading(horizonTilt: 0, horizonY: 0.5, tags: [.sky], luminance: stats))
+        XCTAssertGreaterThan(coach.advise(reading, intent: .scenery).camera.look.highlights, 0)
+    }
+
     func testBacklitFaceIsBrightenedAndShadowsLifted() {
         var stats = LuminanceStats()
         stats.grid = Array(repeating: 0.85, count: LuminanceStats.columns * LuminanceStats.rows)

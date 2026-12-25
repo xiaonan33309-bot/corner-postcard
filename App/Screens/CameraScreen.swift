@@ -21,6 +21,8 @@ struct CameraScreen: View {
     @State private var sampleFeed: Task<Void, Never>?
     /// Held down on the viewfinder: show the whole camera frame, as it was before AI 构图 framed it.
     @GestureState private var showingOriginal = false
+    /// The picture before AI 构图's changes: while the viewfinder is held, or for a moment after each adjustment.
+    private var seeingOriginal: Bool { showingOriginal || coach.revealing }
     /// The setting under the picture the person tapped, shown with its value (and a dial for exposure).
     @State private var chosenParam: Param?
     @Environment(\.scenePhase) private var scenePhase
@@ -42,12 +44,12 @@ struct CameraScreen: View {
                 paramRow.frame(height: Self.paramsHeight)
                 viewfinder.frame(width: width, height: width * 4 / 3)
                 Group {
-                    if coachShowing && !showingOriginal && !coach.steps.isEmpty {
+                    if coachShowing && !seeingOriginal && !coach.steps.isEmpty {
                         AdjustPanel(session: coach)
                     } else if let chosen = chosenParam {
                         paramDetail(chosen)
                     } else {
-                        CoachLine(session: coach, idleHint: hint, active: coachAvailable, original: coachShowing && showingOriginal)
+                        CoachLine(session: coach, idleHint: hint, active: coachAvailable, original: coachShowing && seeingOriginal)
                     }
                 }
                 .frame(height: Self.stripHeight, alignment: .top)
@@ -111,7 +113,7 @@ struct CameraScreen: View {
 
     /// The part of the camera frame the viewfinder shows: AI 构图's framing, or all of it.
     private var finderFraming: Framing {
-        coachShowing && !showingOriginal && !camera.isLandscape ? coach.shownFraming : .identity
+        coachShowing && !seeingOriginal && !camera.isLandscape ? coach.shownFraming : .identity
     }
 
     /// The bar above the picture, like the system camera's: close and flash on the left, the AI 构图 switch in the middle,
@@ -356,9 +358,9 @@ struct CameraScreen: View {
         ZStack {
             // AI 构图's framing: the viewfinder shows exactly the part of the frame the photo will keep.
             finderContent
-                .liveLook(coachShowing && !showingOriginal ? coach.liveLook : .none)
+                .liveLook(coachShowing && !seeingOriginal ? coach.liveLook : .none)
                 .modifier(FramingEffect(framing: finderFraming))
-                .animation(.easeInOut(duration: 0.35), value: showingOriginal)
+                .animation(.easeInOut(duration: 0.35), value: seeingOriginal)
             if let tapFocus, !coachShowing {
                 GeometryReader { proxy in
                     FocusMark(active: true, exposure: tapBias == 0 ? 0.0001 : tapBias)

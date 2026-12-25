@@ -37,6 +37,10 @@ final class ShotCoachSession: ObservableObject {
     @Published private(set) var appliedLook: ToneLook?
     /// Counts up each time it locks, for a light tap of the phone.
     @Published private(set) var lockedCount = 0
+    /// Right after AI 构图 has adjusted a new scene: the viewfinder shows the original for a moment, then turns back
+    /// to the adjusted picture, so the difference is seen without having to know about holding the viewfinder.
+    @Published private(set) var revealing = false
+    private var reveal: Task<Void, Never>?
     /// The step of the adjustment being shown, while AI 构图 adjusts in front of the person.
     @Published private(set) var step: AdjustStep?
     /// The steps of the adjustment being shown, in order.
@@ -278,6 +282,7 @@ final class ShotCoachSession: ObservableObject {
             self.stableSince = Date()
             self.show = nil
             self.latest = nil
+            self.revealBeforeAndAfter()
         }
     }
 
@@ -309,7 +314,22 @@ final class ShotCoachSession: ObservableObject {
         stableSince = Date()
     }
 
+    /// Before and after, once per new scene: the original for a moment, then the adjusted picture again.
+    private func revealBeforeAndAfter() {
+        reveal?.cancel()
+        reveal = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, !Task.isCancelled, self.state == .locked else { return }
+            self.revealing = true
+            try? await Task.sleep(for: .milliseconds(900))
+            self.revealing = false
+        }
+    }
+
     private func cancelShow() {
+        reveal?.cancel()
+        reveal = nil
+        revealing = false
         show?.cancel()
         show = nil
         latest = nil

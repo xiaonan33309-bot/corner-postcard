@@ -34,7 +34,8 @@ enum CompositionRecipe: Equatable {
     case learned
 }
 
-/// A colour and contrast adjustment for the photo, gentle enough to keep it believable.
+/// A colour and contrast adjustment for the photo: strong enough to see at a glance next to the original (Alex,
+/// Dec 25: the change must be felt), still believable.
 struct ToneLook: Equatable {
     /// -1...1 as CIColorControls takes it, 0 = unchanged.
     var contrast = 0.0
@@ -42,6 +43,8 @@ struct ToneLook: Equatable {
     var vibrance = 0.0
     /// Lifts the shadows, 0...1.
     var shadows = 0.0
+    /// Brings back bright sky and windows, 0...1.
+    var highlights = 0.0
     static let none = ToneLook()
     var isNone: Bool { self == .none }
 }
@@ -302,33 +305,38 @@ enum ShotCoach {
             plan.notes.append(CameraNote(kind: .whiteBalance, reason: .keepWarmLight, value: 6200))
         }
 
-        // The look: crisp for lines and views, gentle on skin, darker kept for night.
+        // The look: crisp and rich for lines and views, faces brighter and fresh, night deep but not grey. About twice
+        // the old strengths, which people could not tell from the original.
         var look = ToneLook()
         let spread = stats.spread
         switch intent {
         case .person, .group:
-            look.contrast = 0.04
-            look.vibrance = 0.08
+            look.contrast = 0.08
+            look.vibrance = 0.18
+            look.shadows = 0.18
             plan.notes.append(CameraNote(kind: .contrast, reason: .gentleSkin, value: look.contrast))
             plan.notes.append(CameraNote(kind: .colour, reason: .naturalSkin, value: look.vibrance))
         case .scenery:
-            look.contrast = spread < 0.45 ? 0.14 : 0.08
-            look.vibrance = 0.2
+            look.contrast = spread < 0.45 ? 0.26 : 0.16
+            look.vibrance = 0.42
             plan.notes.append(CameraNote(kind: .contrast, reason: spread < 0.45 ? .flatScene : .crispLines, value: look.contrast))
             plan.notes.append(CameraNote(kind: .colour, reason: reading.tags.contains(.sky) || reading.tags.contains(.sunset) ? .richerSky : .richerColour,
                                          value: look.vibrance))
         case .street, .subject:
-            look.contrast = spread < 0.45 ? 0.12 : 0.07
-            look.vibrance = 0.12
+            look.contrast = spread < 0.45 ? 0.22 : 0.14
+            look.vibrance = 0.28
             plan.notes.append(CameraNote(kind: .contrast, reason: spread < 0.45 ? .flatScene : .crispLines, value: look.contrast))
             plan.notes.append(CameraNote(kind: .colour, reason: .richerColour, value: look.vibrance))
         }
         if night {
-            look.contrast = min(look.contrast, 0.05)
-            look.vibrance = min(look.vibrance, 0.08)
+            look.contrast = min(look.contrast, 0.1)
+            look.vibrance = min(look.vibrance, 0.2)
+            look.shadows = max(look.shadows, 0.15)
         }
+        // A bright sky or window keeps its colour instead of turning white.
+        if !night, stats.clippedHighlights() > 0.02 { look.highlights = 0.35 }
         if backlit {
-            look.shadows = 0.3
+            look.shadows = 0.4
             plan.notes.append(CameraNote(kind: .shadows, reason: .liftShadows, value: look.shadows))
         }
         plan.look = look
