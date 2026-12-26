@@ -236,6 +236,36 @@ final class ShotCoachTests: XCTestCase {
         XCTAssertLessThan(framing.scale, 1)
     }
 
+    func testPhoneHeldStraightIsNeverTurnedByAFalseHorizon() {
+        // Indoors Vision reads mantels and shelves as a slightly sloping horizon; the phone itself is straight.
+        var reading = SceneReading(horizonTilt: 4 * .pi / 180, horizonY: 0.3)
+        reading.roll = 0
+        let advice = coach.advise(reading, intent: .scenery)
+        let (framing, change) = AutoFramer.framing(for: advice, reading: reading)
+        XCTAssertEqual(framing.angle, 0, accuracy: 0.001)
+        XCTAssertNil(change.levelled)
+    }
+
+    func testTiltedPhoneIsLevelledByItsOwnTiltNotTheHorizon() {
+        var reading = SceneReading(horizonTilt: -2 * .pi / 180, horizonY: 0.5, tags: [.sky])
+        reading.roll = 4
+        XCTAssertEqual(AutoFramer.levelAngle(for: reading), 4, accuracy: 0.001)
+        // Without motion data the horizon is the fallback.
+        reading.roll = nil
+        XCTAssertEqual(AutoFramer.levelAngle(for: reading), -2, accuracy: 0.001)
+    }
+
+    func testRelevellingKeepsTheWindowOnTheFrame() {
+        let framing = Framing(centre: CGPoint(x: 0.3, y: 0.3), scale: 0.6, angle: 0)
+        let turned = framing.levelled(8)
+        XCTAssertEqual(turned.angle, 8)
+        XCTAssertLessThanOrEqual(turned.scale, AutoFramer.fitTurn(angle: 8) + 1e-9)
+        let fixed = AutoFramer.window(scale: turned.scale, angle: 8, key: turned.centre, target: CGPoint(x: 0.5, y: 0.5))
+        XCTAssertEqual(fixed.x, turned.centre.x, accuracy: 1e-9)
+        XCTAssertEqual(fixed.y, turned.centre.y, accuracy: 1e-9)
+        XCTAssertEqual(turned.levelled(0).angle, 0)
+    }
+
     func testAutoFramingKeepsEveryoneInAGroup() {
         let people = [person(eyesX: 0.12, top: 0.25, feet: 0.85), person(eyesX: 0.75, top: 0.25, feet: 0.85)]
         let reading = level(SceneReading(people: people))

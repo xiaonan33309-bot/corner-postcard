@@ -518,7 +518,11 @@ struct CameraScreen: View {
         defer { capturing = false }
         let look = coachShowing ? coach.appliedLook : nil
         // The photo keeps what the viewfinder shows; it is decoded larger first so the crop stays sharp.
-        let framing = coachShowing && !camera.isLandscape ? coach.shownFraming : .identity
+        var framing = coachShowing && !camera.isLandscape ? coach.shownFraming : .identity
+        // Level to the phone's tilt at this very moment: the viewfinder trails it by a reading or two.
+        if !framing.isIdentity, let roll = camera.currentRoll() {
+            framing = framing.levelled(AutoFramer.levelAngle(roll: roll))
+        }
         let longEdge = framing.isIdentity ? PhotoInput.longEdge : FramingRenderer.sourceLongEdge(for: framing, output: PhotoInput.longEdge)
         do {
             var photo: CGImage

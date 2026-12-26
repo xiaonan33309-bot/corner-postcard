@@ -96,8 +96,8 @@ final class SceneReader: @unchecked Sendable {
         }
         reading.tags = Self.tags(from: classify.results ?? [])
         if reading.horizonTilt != nil && !reading.tags.contains(.sky) && !reading.tags.contains(.landscape) {
-            // Vision finds "horizons" in walls and tables too; only trust them outdoors.
-            if abs(reading.horizonTilt ?? 0) > 6 * .pi / 180 { reading.horizonTilt = nil }
+            // Vision finds "horizons" in walls, mantels and tables too; only trust them outdoors.
+            reading.horizonTilt = nil
         }
     }
 
