@@ -80,6 +80,9 @@ struct Postcard: Codable, Identifiable, Hashable {
     var focus: FocusPoint?
     /// Where the app found the subject when the card was made, for "AI 推荐".
     var suggestedFocus: FocusPoint?
+    /// The faces in the picture, so the postmark keeps off them. Nil: not looked for yet. Not part of `mapStamp`:
+    /// finding them is not a change of the person's.
+    var faces: [FaceBox]?
 
     /// Every file of this card inside the store directory.
     var files: [String] { [artFile] + (photoFile.map { [$0] } ?? []) }
@@ -133,6 +136,24 @@ struct FocusPoint: Codable, Hashable {
     var point: CGPoint { CGPoint(x: x, y: y) }
 }
 
+/// A face in a picture, 0 to 1 across and down from the top left.
+struct FaceBox: Codable, Hashable {
+    var x: Double
+    var y: Double
+    var width: Double
+    var height: Double
+
+    /// From a box of Vision's, which counts y from the bottom.
+    init(vision box: CGRect) {
+        x = Double(box.minX)
+        y = Double(1 - box.maxY)
+        width = Double(box.width)
+        height = Double(box.height)
+    }
+
+    var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+}
+
 /// A coordinate, kept as plain numbers so the index stays readable JSON.
 struct GeoPoint: Codable, Hashable {
     var latitude: Double
@@ -163,6 +184,8 @@ struct PostcardContent {
     var showsCode: Bool
     /// The point of the picture kept in the middle of each picture window.
     var focus: CGPoint = CGPoint(x: 0.5, y: 0.5)
+    /// The faces in the picture, 0 to 1 across and down.
+    var faces: [CGRect] = []
 
     var placeText: String {
         let trimmed = place.trimmingCharacters(in: .whitespacesAndNewlines)
