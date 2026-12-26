@@ -305,12 +305,26 @@ final class CameraController: NSObject, ObservableObject, AVCapturePhotoCaptureD
         var roll: Double?
         if let gravity = motion.deviceMotion?.gravity {
             guard abs(gravity.y) >= abs(gravity.x) else { return }
-            roll = atan2(gravity.x, -gravity.y) * 180 / .pi
+            roll = Self.roll(gravity)
         }
         lastReading = now
         var reading = reader.read(buffer, orientation: .right)
         reading.roll = roll
         handler(reading)
+    }
+
+    /// How far the phone is turned clockwise from upright, in degrees, now. Nil without motion data or held
+    /// sideways.
+    func currentRoll() -> Double? {
+        guard let gravity = motion.deviceMotion?.gravity, abs(gravity.y) >= abs(gravity.x) else { return nil }
+        return Self.roll(gravity)
+    }
+
+    /// The phone's turn from gravity. Pointing nearly straight up or down (food, a ceiling), the turn is not
+    /// measurable and there is no up in the picture: 0, so nothing is levelled.
+    static func roll(_ gravity: CMAcceleration) -> Double {
+        guard (gravity.x * gravity.x + gravity.y * gravity.y).squareRoot() >= 0.5 else { return 0 }
+        return atan2(gravity.x, -gravity.y) * 180 / .pi
     }
 
     /// Applies AI 构图's camera settings. Exposure eases over about half a second so the change is seen

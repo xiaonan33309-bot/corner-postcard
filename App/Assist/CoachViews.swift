@@ -166,6 +166,10 @@ struct CoachLine: View {
                 .lineSpacing(2)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
+        } else if original && session.revealing {
+            badge("rectangle.dashed", .white)
+            Text("先看原画面，马上换回 AI 调好的")
+                .font(Typeface.kaiScaled(14, relativeTo: .callout))
         } else if original {
             badge("rectangle.dashed", .white)
             Text("原画面：AI 调整前的样子，松手回到调好的画面")
@@ -403,6 +407,6 @@ extension View {
         self
             .contrast(1 + look.contrast)
             .saturation(1 + look.vibrance * 0.6)
-            .brightness(look.shadows * 0.04)
+            .brightness(look.shadows * 0.04 - look.highlights * 0.03)
     }
 }
