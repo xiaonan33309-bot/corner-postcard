@@ -86,6 +86,8 @@ final class AppModel: ObservableObject {
     private var unnamable: Set<Postcard.ID> = []
     /// Finds the subject of a photo. Tests put in slow ones.
     var subjectFinder: @Sendable (CGImage) -> FocusPoint? = { AppModel.subjectFocus(in: $0) }
+    /// Finds the faces in a picture.
+    var faceFinder: @Sendable (CGImage) -> [FaceBox] = { AppModel.faces(in: $0) }
     /// Cards the person has begun to share, save or put on the map: the app adds nothing to them by itself any more.
     private var settled: Set<Postcard.ID> = []
 
@@ -142,6 +144,9 @@ final class AppModel: ObservableObject {
         // Where the subject is, so the wide fronts keep it instead of the plain middle.
         let find = subjectFinder
         let subject = Task.detached(priority: .utility) { await Self.apart { find(photo) } }
+        // Where the faces are, so the postmark keeps off them. The drawing keeps everything in its place.
+        let look = faceFinder
+        let faces = Task.detached(priority: .utility) { await Self.apart { look(photo) } }
         let report: @Sendable (Double) -> Void = { [weak self] value in
             Task { @MainActor in self?.advance(value) }
         }
@@ -157,6 +162,7 @@ final class AppModel: ObservableObject {
                 } onCancel: {
                     message.cancel()
                     subject.cancel()
+                    faces.cancel()
                 }
                 try Task.checkCancellation()
                 // Encoding the full-size drawing takes a moment: do it off the main thread.
@@ -167,7 +173,7 @@ final class AppModel: ObservableObject {
                 // Saved at once: the words and the subject are added when they are ready, usually long before this.
                 let card = try self.store.add(art: art, encoded: encoded, original: original, date: shot.created,
                                               location: shot.location)
-                self.complete(card.id, message: message, subject: subject)
+                self.complete(card.id, message: message, subject: subject, faces: faces)
                 self.sourcePhoto = (card.id, photo)
                 self.freshCards.insert(card.id)
                 shots.remove(shot)
@@ -201,7 +207,8 @@ final class AppModel: ObservableObject {
 
     /// Adds the default words and the subject to a saved card, each as soon as it is there. Whatever the person has
     /// done with the card meanwhile stays as it is.
-    private func complete(_ id: Postcard.ID, message: Task<String?, Never>, subject: Task<FocusPoint?, Never>) {
+    private func complete(_ id: Postcard.ID, message: Task<String?, Never>, subject: Task<FocusPoint?, Never>,
+                          faces: Task<[FaceBox], Never>) {
         Task { [weak self] in
             guard let text = await message.value, let self, !self.settled.contains(id),
                   var card = self.store.cards.first(where: { $0.id == id }),
@@ -217,6 +224,23 @@ final class AppModel: ObservableObject {
             if card.focus == nil, !self.settled.contains(id) { card.focus = focus }
             withAnimation(Motion.settle) { self.update(card) }
         }
+        Task { [weak self] in
+            let found = await faces.value
+            self?.keepFaces(found, of: id)
+        }
+    }
+
+    /// Looks for the faces of a card made before the app kept them, in its picture.
+    func findFaces(for card: Postcard, art: UIImage) async {
+        guard card.faces == nil, let pixels = art.cgImage else { return }
+        let look = faceFinder
+        keepFaces(await Self.apart { look(pixels) }, of: card.id)
+    }
+
+    private func keepFaces(_ faces: [FaceBox], of id: Postcard.ID) {
+        guard !settled.contains(id), var card = store.cards.first(where: { $0.id == id }), card.faces == nil else { return }
+        card.faces = faces
+        withAnimation(Motion.settle) { update(card) }
     }
 
     /// The person is sharing, saving or publishing this card as they see it now.
@@ -328,6 +352,17 @@ final class AppModel: ObservableObject {
         guard !box.isNull else { return nil }
         // Vision counts y from the bottom.
         return FocusPoint(x: Double(box.midX), y: Double(1 - box.midY))
+    }
+
+    /// The faces in a picture (Vision). Someone whose face it misses, turned away or behind a hand, still has a head:
+    /// the top of the upper body.
+    nonisolated static func faces(in image: CGImage) -> [FaceBox] {
+        let faces = PortraitPass.faces(in: image)
+        let people = VNDetectHumanRectanglesRequest()
+        people.upperBodyOnly = true
+        try? VNImageRequestHandler(cgImage: image, orientation: .up).perform([people])
+        let bodies = (people.results ?? []).filter { $0.confidence > 0.5 }.map(\.boundingBox)
+        return (faces + PostmarkPlacement.heads(of: bodies, without: faces)).map(FaceBox.init(vision:))
     }
 
     /// The subject of a card's picture, from what was found when it was made or looked for now.
@@ -487,7 +522,7 @@ final class AppModel: ObservableObject {
         PostcardContent(art: art, lineArt: lineArt, message: card.message, place: card.place, date: card.created,
                         serial: card.serial, signatureName: signature.name, signatureImage: signature.drawn,
                         showsSignature: card.showsSignature, showsDate: card.showsDate, showsCode: showsCode,
-                        focus: (card.focus ?? .middle).point)
+                        focus: (card.focus ?? .middle).point, faces: (card.faces ?? []).map(\.rect))
     }
 
     func content(for draft: PostcardDraft, showsCode: Bool = false) -> PostcardContent {
@@ -495,7 +530,8 @@ final class AppModel: ObservableObject {
                         date: draft.card.created, serial: draft.card.serial, signatureName: signature.name,
                         signatureImage: signature.drawn, showsSignature: draft.card.showsSignature,
                         showsDate: draft.card.showsDate, showsCode: showsCode,
-                        focus: (draft.card.focus ?? .middle).point)
+                        focus: (draft.card.focus ?? .middle).point,
+                        faces: (draft.card.faces ?? []).map(\.rect))
     }
 
     private func advance(_ value: Double) {

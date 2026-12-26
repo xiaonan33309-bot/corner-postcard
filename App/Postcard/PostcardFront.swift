@@ -32,7 +32,8 @@ struct PostcardFront: View {
             Color(red: 0.965, green: 0.937, blue: 0.878)
             art.place(10, 10, 186, 201)
             PostageStamp(art: content.art).place(280, 12, 40, 50)
-            postmark.rotationEffect(.degrees(-10)).place(240, 26, 70, 70)
+            // Only the ring runs over the stamp: its picture is dark, and the place name must stay readable.
+            postmark.rotationEffect(.degrees(-10)).place(218, 26, 70, 70)
             if content.showsDate {
                 VerticalText(text: PostcardFormat.chineseDay(content.date), size: 8.5, width: 14, height: 84,
                              color: Color(red: 0.545, green: 0.498, blue: 0.416))
@@ -50,7 +51,8 @@ struct PostcardFront: View {
         ZStack(alignment: .topLeading) {
             Palette.paper
             art.place(16, 16, 300, 132)
-            postmark.rotationEffect(.degrees(8)).place(252, 86, 58, 58)
+            pictureMark(on: CGRect(x: 16, y: 16, width: 300, height: 132), angle: 8, size: 58,
+                        at: [(252, 86), (22, 86), (252, 20), (22, 20)])
             if content.showsDate {
                 Text(PostcardFormat.monthDay(content.date))
                     .font(Typeface.serif(34, italic: true))
@@ -80,7 +82,8 @@ struct PostcardFront: View {
             art.overlay(Rectangle().strokeBorder(.black.opacity(0.08), lineWidth: 1))
                 .overlay(LinearGradient(colors: [.black.opacity(0.14), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.06)))
                 .place(14, 14, 304, 150)
-            postmark.rotationEffect(.degrees(-12)).place(248, 112, 62, 62)
+            pictureMark(on: CGRect(x: 14, y: 14, width: 304, height: 150), angle: -12, size: 62,
+                        at: [(248, 112), (20, 98), (250, 20), (20, 20)])
             Text(messageOrHint(String(localized: "分享时在这里写几句话")))
                 .font(Typeface.kai(13.5)).lineSpacing(3)
                 .foregroundStyle(messageColor(Color(red: 0.157, green: 0.227, blue: 0.478)))
@@ -111,12 +114,12 @@ struct PostcardFront: View {
             .rotationEffect(.degrees(-2.5))
             .shadow(color: .black.opacity(0.18), radius: 5, y: 3)
             .place(18, 20, 168, 126)
-            Text("PAR AVION\n航空")
-                .font(Typeface.numerals(8.5)).tracking(1.9).lineSpacing(1)
+            Text("PAR\nAVION\n航空")
+                .font(Typeface.numerals(8.5)).tracking(1.2).lineSpacing(1)
                 .foregroundStyle(Color(red: 0.137, green: 0.251, blue: 0.557))
                 .place(200, 18)
             PostageStamp(art: content.art).place(278, 16, 38, 48)
-            postmark.rotationEffect(.degrees(-14)).place(248, 10, 58, 58)
+            postmark.rotationEffect(.degrees(-14)).place(227, 10, 58, 58)
             RuledLines(spacing: 22, color: Color(red: 0.851, green: 0.812, blue: 0.741)).place(200, 74, 116, 88)
             Text(messageOrHint(String(localized: "分享时在这里写几句话")))
                 .font(Typeface.kai(13)).lineSpacing(22 - 13 * 1.2)
@@ -178,12 +181,8 @@ struct PostcardFront: View {
     private var fullBleed: some View {
         ZStack(alignment: .topLeading) {
             art.place(0, 0, 332, 221)
-            BrandPostmark(ink: .white, date: content.date, place: content.placeText, serial: content.serial,
-                          lineArt: content.lineArt, showsCode: content.showsCode,
-                          codeBackground: .white, codeForeground: Palette.navy)
-                .shadow(color: .black.opacity(0.25), radius: 2)
-                .rotationEffect(.degrees(-8))
-                .place(262, 151, 58, 58)
+            pictureMark(on: CGRect(x: 0, y: 0, width: 332, height: 221), angle: -8, size: 58,
+                        at: [(262, 151), (12, 151), (262, 12), (12, 12)])
         }
     }
 
@@ -195,16 +194,49 @@ struct PostcardFront: View {
 
     /// The ink is multiplied into the paper and picture like a real stamp; the code window sits on top unblended so it
     /// keeps full contrast over dark pictures.
-    private var postmark: some View {
+    private var postmark: some View { postmark(ink: layout.ink) }
+
+    private func postmark(ink: Color) -> some View {
         ZStack {
-            BrandPostmark(ink: layout.ink, date: content.date, place: content.placeText, serial: content.serial,
+            BrandPostmark(ink: ink, date: content.date, place: content.placeText, serial: content.serial,
                           lineArt: content.lineArt, showsCode: content.showsCode, part: .mark)
                 .blendMode(.multiply)
             if content.showsCode {
-                BrandPostmark(ink: layout.ink, date: content.date, place: content.placeText, serial: content.serial,
+                BrandPostmark(ink: ink, date: content.date, place: content.placeText, serial: content.serial,
                               showsCode: true, part: .code)
             }
         }
+    }
+
+    /// A postmark that lies on the picture: at the first of its places, or the next one that leaves every face free,
+    /// and in white where the picture under it is too dark for ink to be read.
+    private func pictureMark(on window: CGRect, angle: Double, size: CGFloat, at places: [(CGFloat, CGFloat)]) -> some View {
+        let tone = content.art.tone, image = content.art.size, focus = content.focus
+        func isWhite(_ spot: CGRect) -> Bool {
+            let part = PostmarkPlacement.part(under: spot, window: window, image: image, focus: focus)
+            // The bare picture is stamped in white unless it is nearly white itself.
+            return (tone?.mean(in: part) ?? 0.6) < (layout == .fullBleed ? 0.78 : 0.5)
+        }
+        let spots = places.map { place in
+            var spot = CGRect(x: place.0, y: place.1, width: size, height: size)
+            // White ink would vanish on the paper below the picture.
+            if spot.maxY > window.maxY, isWhite(spot) { spot.origin.y = window.maxY - size }
+            return spot
+        }
+        let spot = PostmarkPlacement.choose(spots, window: window, image: image, focus: focus, faces: content.faces)
+        return Group {
+            if isWhite(spot) {
+                BrandPostmark(ink: .white, date: content.date, place: content.placeText, serial: content.serial,
+                              lineArt: content.lineArt, showsCode: content.showsCode,
+                              codeBackground: .white, codeForeground: Palette.navy)
+                    .shadow(color: .black.opacity(0.25), radius: 2)
+            } else {
+                postmark(ink: layout == .fullBleed ? Palette.postBlue : layout.ink)
+            }
+        }
+        .rotationEffect(.degrees(angle))
+        .place(spot.minX, spot.minY, size, size)
+        .animation(Motion.settle, value: spot)
     }
 
     private func messageOrHint(_ hint: String) -> String {
@@ -238,6 +270,30 @@ struct PostcardFront: View {
     }
 }
 
+private var toneKey: UInt8 = 0
+
+extension UIImage {
+    /// How bright each part of the picture is, worked out once and kept with it.
+    var tone: PictureTone? {
+        if let kept = objc_getAssociatedObject(self, &toneKey) as? PictureTone { return kept }
+        guard let cgImage else { return nil }
+        let side = PictureTone.side
+        var pixels = [UInt8](repeating: 0, count: side * side)
+        let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.interpolationQuality = .low
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+        let tone = PictureTone(light: pixels.map { Float($0) / 255 })
+        objc_setAssociatedObject(self, &toneKey, tone, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return tone
+    }
+}
+
 /// An image that fills whatever frame it is given and is cropped to it.
 struct FilledImage: View {
     let image: UIImage
@@ -257,13 +313,13 @@ struct FilledImage: View {
         .clipped()
     }
 
-    static func filledSize(of image: CGSize, in box: CGSize) -> CGSize {
+    nonisolated static func filledSize(of image: CGSize, in box: CGSize) -> CGSize {
         let scale = max(box.width / max(image.width, 1), box.height / max(image.height, 1))
         return CGSize(width: image.width * scale, height: image.height * scale)
     }
 
     /// Where the image's leading (or top) edge goes so `focus` sits in the middle, without showing a gap.
-    static func edge(_ focus: CGFloat, shown: CGFloat, box: CGFloat) -> CGFloat {
+    nonisolated static func edge(_ focus: CGFloat, shown: CGFloat, box: CGFloat) -> CGFloat {
         min(0, max(box - shown, box / 2 - focus * shown))
     }
 }
@@ -364,29 +420,32 @@ struct PostageStamp: View {
 
     var body: some View {
         ZStack {
-            Perforated().fill(.white, style: FillStyle(eoFill: true))
+            Perforated().fill(.white)
                 .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
             FilledImage(image: art).padding(5)
         }
     }
 
+    /// A sheet's edge torn along its holes: half circles cut out of all four sides, evenly spaced.
     struct Perforated: Shape {
         func path(in rect: CGRect) -> Path {
-            var path = Path(rect)
             let radius: CGFloat = 1.5, step: CGFloat = 5
-            var x = rect.minX + step / 2
-            while x < rect.maxX {
-                path.addEllipse(in: CGRect(x: x - radius, y: rect.minY - radius, width: radius * 2, height: radius * 2))
-                path.addEllipse(in: CGRect(x: x - radius, y: rect.maxY - radius, width: radius * 2, height: radius * 2))
-                x += step
+            var holes = Path()
+            func hole(_ x: CGFloat, _ y: CGFloat) {
+                holes.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
             }
-            var y = rect.minY + step / 2
-            while y < rect.maxY {
-                path.addEllipse(in: CGRect(x: rect.minX - radius, y: y - radius, width: radius * 2, height: radius * 2))
-                path.addEllipse(in: CGRect(x: rect.maxX - radius, y: y - radius, width: radius * 2, height: radius * 2))
-                y += step
+            let across = max(1, Int((rect.width / step).rounded())), down = max(1, Int((rect.height / step).rounded()))
+            for index in 0 ..< across {
+                let x = rect.minX + (CGFloat(index) + 0.5) * rect.width / CGFloat(across)
+                hole(x, rect.minY)
+                hole(x, rect.maxY)
             }
-            return path
+            for index in 0 ..< down {
+                let y = rect.minY + (CGFloat(index) + 0.5) * rect.height / CGFloat(down)
+                hole(rect.minX, y)
+                hole(rect.maxX, y)
+            }
+            return Path(rect).subtracting(holes)
         }
     }
 }
