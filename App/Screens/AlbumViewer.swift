@@ -337,6 +337,7 @@ private struct ViewerCard: View {
             // The full picture is decoded off the main thread, so swiping through the album stays smooth.
             let full = await store.loadArt(for: card)
             art = full ?? art
+            if let full { await model.findFaces(for: card, art: full) }
             // The postmark's line drawing, as on the saved postcard.
             if lineArt == nil, let pixels = full?.cgImage { lineArt = await model.lineArt(for: pixels) }
         }

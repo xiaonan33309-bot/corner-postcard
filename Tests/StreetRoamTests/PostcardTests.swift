@@ -675,6 +675,29 @@ final class PostcardTests: XCTestCase {
         XCTAssertEqual(model.store.cards.first?.mapStamp, card.mapStamp, "the copy on the map is still up to date")
     }
 
+    func testTheFacesOfAPostcardAreKeptWithoutMakingItsMapCopyOld() async throws {
+        let finder = SlowFinder()
+        finder.finish()
+        let model = slowModel(finder, writer: nil)
+        let face = FaceBox(vision: CGRect(x: 0.5, y: 0.6, width: 0.1, height: 0.1))
+        model.faceFinder = { _ in [face] }
+        model.develop(try street())
+        let first = try await opened(model)
+        let id = try XCTUnwrap(first).card.id
+        try await wait { model.store.cards.first?.faces != nil && model.store.cards.first?.focus != nil }
+        var card = try XCTUnwrap(model.store.cards.first)
+        XCTAssertEqual(card.faces, [face])
+        XCTAssertEqual(face.y, 0.3, accuracy: 0.001)
+        XCTAssertEqual(PostcardStore(directory: folder).cards.first?.faces, [face])
+        let stamp = card.mapStamp
+        // A card from an older version gets them when it is opened.
+        card.faces = nil
+        model.update(card)
+        XCTAssertEqual(card.mapStamp, stamp)
+        await model.findFaces(for: card, art: UIImage(cgImage: try street()))
+        XCTAssertEqual(model.store.cards.first(where: { $0.id == id })?.faces, [face])
+    }
+
     func testNewPostcardGetsTheWrittenDefaultMessage() async throws {
         struct FixedWriter: MessageWriting {
             func message(for photo: CGImage) -> String? { "雨停了，石板路还湿着。我慢慢走，把这一段路寄给你。" }
