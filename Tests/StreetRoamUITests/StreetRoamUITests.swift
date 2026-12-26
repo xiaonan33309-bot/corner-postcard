@@ -86,6 +86,14 @@ final class StreetRoamUITests: XCTestCase {
         (buttons.count > 1 ? buttons.element(boundBy: 1) : buttons.firstMatch).tap()
     }
 
+    /// The first save asks for access to add photos; allowing is the last button.
+    @MainActor
+    private func allowAddingPhotos() {
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        guard alert.waitForExistence(timeout: 5) else { return }
+        alert.buttons.element(boundBy: alert.buttons.count - 1).tap()
+    }
+
     /// The buttons of a new postcard rise into place. A tap aims at where a button was when the test looked, so on a
     /// slow simulator it misses one that is still moving.
     @MainActor
@@ -266,6 +274,16 @@ final class StreetRoamUITests: XCTestCase {
         keepScreenshot(app, named: "save-menu-ui.png")
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
         XCTAssertTrue(app.buttons["save-art"].waitForNonExistence(timeout: 5))
+        // Each of the three really reaches the photo library.
+        for (id, done) in [("save-original", "原图已存到相册"), ("save-art", "画面已存到相册（不带边框和文字）"),
+                           ("save-postcard", "明信片已存到相册")] {
+            app.buttons["save-menu"].tap()
+            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
+            app.buttons[id].tap()
+            if id == "save-original" { allowAddingPhotos() }
+            XCTAssertTrue(app.staticTexts[done].waitForExistence(timeout: 20), id)
+            XCTAssertTrue(app.staticTexts[done].waitForNonExistence(timeout: 10))
+        }
         XCTAssertTrue(app.buttons["discard"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["postcard-caption"].exists, "time and place are recorded by themselves")
         XCTAssertEqual(app.buttons["publish-map"].label, "分享到地图")
