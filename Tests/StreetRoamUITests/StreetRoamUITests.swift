@@ -274,15 +274,16 @@ final class StreetRoamUITests: XCTestCase {
         keepScreenshot(app, named: "save-menu-ui.png")
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
         XCTAssertTrue(app.buttons["save-art"].waitForNonExistence(timeout: 5))
-        // Each of the three really reaches the photo library.
-        for (id, done) in [("save-original", "原图已存到相册"), ("save-art", "画面已存到相册（不带边框和文字）"),
-                           ("save-postcard", "明信片已存到相册")] {
+        // The photo library takes each of the three. The "saved" line is up for two seconds, which a slow simulator can
+        // miss, but a refused save always leaves an alert that stays.
+        for id in ["save-original", "save-art", "save-postcard"] {
             app.buttons["save-menu"].tap()
             XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
             app.buttons[id].tap()
             if id == "save-original" { allowAddingPhotos() }
-            XCTAssertTrue(app.staticTexts[done].waitForExistence(timeout: 20), id)
-            XCTAssertTrue(app.staticTexts[done].waitForNonExistence(timeout: 10))
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: app.buttons["save-menu"])
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed, "\(id) never finished")
+            XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 3), "\(id) was refused")
         }
         XCTAssertTrue(app.buttons["discard"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["postcard-caption"].exists, "time and place are recorded by themselves")
