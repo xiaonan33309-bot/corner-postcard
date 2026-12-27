@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "packs": [
+    {
+      "id": "animeturbo",
+      "version": 6,
+      "interface": 3,
+      "files": [
+        {
+          "path": "AnimeTurbo.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v6/animeturbo-v6--AnimeTurbo.mlpackage--Data--com.apple.CoreML--model.mlmodel",
+          "size": 1840188,
+          "sha256": "c9bcbb430843325b8061ab8d1a6da614b940c93230e614f75979392d3aec51c5"
+        },
+        {
+          "path": "AnimeTurbo.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v6/animeturbo-v6--AnimeTurbo.mlpackage--Data--com.apple.CoreML--weights--weight.bin",
+          "size": 700744384,
+          "sha256": "ac6b1c22b8cb49f91b73cd0dfcc6d1618f548d420472a475d765e513ed0fa5b4"
+        },
+        {
+          "path": "AnimeTurbo.mlpackage/Manifest.json",
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v6/animeturbo-v6--AnimeTurbo.mlpackage--Manifest.json",
+          "size": 617,
+          "sha256": "dbf4977bafc88e3596fe5004e6fa5c880431b46af3f66981a334859ebd8a0c48"
+        }
+      ],
+      "notes": {
+        "zh-Hans": "动漫画风模型更新：晚霞的红色回来了，昏暗室内不再凭空画出星空，小一些的人脸也会美化（约 700 MB，建议连接 Wi-Fi 下载）",
+        "en": "Anime model update: sunsets keep their red, dim rooms no longer get made-up starry skies, smaller faces get the portrait touch too (about 700 MB; Wi-Fi recommended)",
+        "ja": "アニメ描画モデル更新：夕焼けの赤が戻り、暗い室内に星空を描かなくなりました。小さめの顔もポートレート補正の対象に（約700MB、Wi-Fi推奨）"
+      },
+      "params": {
+        "portrait": 1.0,
+        "portraitMinimumSide": 80
+      },
+      "minAppBuild": 45
+    }
+  ]
+}
