@@ -86,6 +86,28 @@ final class StreetRoamUITests: XCTestCase {
         (buttons.count > 1 ? buttons.element(boundBy: 1) : buttons.firstMatch).tap()
     }
 
+    /// The first save asks for access to add photos; allowing is the last button.
+    @MainActor
+    private func allowAddingPhotos() {
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        guard alert.waitForExistence(timeout: 5) else { return }
+        alert.buttons.element(boundBy: alert.buttons.count - 1).tap()
+    }
+
+    /// The buttons of a new postcard rise into place. A tap aims at where a button was when the test looked, so on a
+    /// slow simulator it misses one that is still moving.
+    @MainActor
+    private func waitUntilStill(_ element: XCUIElement) {
+        var last = CGRect.null
+        for _ in 0 ..< 60 {
+            let now = element.frame
+            if now == last { return }
+            last = now
+            usleep(200_000)
+        }
+        XCTFail("\(element) never stopped moving")
+    }
+
     /// Opens the camera from the map, where the app starts once the traveller card is issued.
     @MainActor
     private func openCamera(_ app: XCUIApplication) {
@@ -252,6 +274,17 @@ final class StreetRoamUITests: XCTestCase {
         keepScreenshot(app, named: "save-menu-ui.png")
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
         XCTAssertTrue(app.buttons["save-art"].waitForNonExistence(timeout: 5))
+        // The photo library takes each of the three. The "saved" line is up for two seconds, which a slow simulator can
+        // miss, but a refused save always leaves an alert that stays.
+        for id in ["save-original", "save-art", "save-postcard"] {
+            app.buttons["save-menu"].tap()
+            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
+            app.buttons[id].tap()
+            if id == "save-original" { allowAddingPhotos() }
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: app.buttons["save-menu"])
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed, "\(id) never finished")
+            XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 3), "\(id) was refused")
+        }
         XCTAssertTrue(app.buttons["discard"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["postcard-caption"].exists, "time and place are recorded by themselves")
         XCTAssertEqual(app.buttons["publish-map"].label, "分享到地图")
@@ -570,8 +603,9 @@ final class StreetRoamUITests: XCTestCase {
             app.buttons["shutter"].tap()
             XCTAssertTrue(app.buttons["compose"].waitForExistence(timeout: 90))
             if round == 1 { answerLocationAlert() }
+            waitUntilStill(app.buttons["retake"])
             app.buttons["retake"].tap()
-            XCTAssertTrue(app.buttons["prompt-publish"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["prompt-publish"].waitForExistence(timeout: 5), app.debugDescription)
             app.buttons[round == 1 ? "prompt-publish" : "prompt-skip"].tap()
         }
         XCTAssertTrue(app.buttons["shutter"].waitForExistence(timeout: 40))

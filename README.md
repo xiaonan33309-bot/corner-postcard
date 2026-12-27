@@ -23,7 +23,7 @@ CloudKit 公共数据库 `iCloud.dev.streetroam.walk`，结构和审核方法见
 
 - `AnimeStudent`：照片画成动画（从 FLUX.2 klein 蒸馏，训练工具不在本仓库）。
 - `AnimeSharpen`：Real-ESRGAN anime x4，把画面放大到分享尺寸，线条清楚（BSD-3-Clause，许可证随附）。
-- `MessageEncoder` / `MessageDecoder` / `MessageVocab`：按照片写默认留言。
+- `MessageEncoder` / `MessageDecoder` / `MessageVocab`：按照片写默认留言。照片里有人时不用模型，从 `App/Postcard/PlaceWords.swift` 选一句只写地点和心情的话，不评论长相。
 - `PictureCheckNet`：放上地图前检查画面（Marqo nsfw-image-detection-384，Apache-2.0，许可证随附），只在本机运行。
 - `animeturbo`（下载）：较新的 iPhone 可选的精细画风；画不出来时自动换回 `AnimeStudent`。
 - `ViewAdjustNet`：AI 构图的取景模型，还没有内置，以后可以作为更新下载；没有它时 AI 构图只用规则。

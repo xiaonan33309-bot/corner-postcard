@@ -391,9 +391,10 @@ final class PreviewMapService: SharedMapService {
     }
 
     func publish(_ upload: SharedUpload, progress: @escaping @Sendable (Double) -> Void) async throws -> SharedPostcard {
-        // As long as a real upload on a good connection, so its animation can be seen and tested.
-        for step in 0 ... 10 {
-            progress(Double(step) / 10)
+        // About as long as a real upload of a postcard, so its animation can be seen and tested, and long enough
+        // that a UI test on a slow simulator can still press 取消 before it is done (at 2.75 s it sometimes could not).
+        for step in 0 ... 24 {
+            progress(Double(step) / 24)
             try await Task.sleep(for: .milliseconds(250))
         }
         let folder = file.deletingLastPathComponent().appendingPathComponent("SharedPreview", isDirectory: true)

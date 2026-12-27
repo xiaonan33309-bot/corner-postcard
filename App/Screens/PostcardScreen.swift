@@ -350,7 +350,9 @@ struct PostcardScreen: View {
         saving = true
         defer { saving = false }
         model.settle(draft.card)
-        guard let image = PostcardExporter.image(layout: current, content: model.content(for: draft)) else { return }
+        guard let image = PostcardExporter.image(layout: current, content: model.content(for: draft)) else {
+            return model.report(PhotoSaver.SaveError.failed)
+        }
         do {
             try await PhotoSaver.save(image, asPNG: true)
             show("明信片已存到相册")

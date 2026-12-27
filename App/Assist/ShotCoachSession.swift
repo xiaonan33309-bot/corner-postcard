@@ -37,6 +37,10 @@ final class ShotCoachSession: ObservableObject {
     @Published private(set) var appliedLook: ToneLook?
     /// Counts up each time it locks, for a light tap of the phone.
     @Published private(set) var lockedCount = 0
+    /// Right after AI 构图 has adjusted a new scene: the viewfinder shows the original for a moment, then turns back
+    /// to the adjusted picture, so the difference is seen without having to know about holding the viewfinder.
+    @Published private(set) var revealing = false
+    private var reveal: Task<Void, Never>?
     /// The step of the adjustment being shown, while AI 构图 adjusts in front of the person.
     @Published private(set) var step: AdjustStep?
     /// The steps of the adjustment being shown, in order.
@@ -66,6 +70,12 @@ final class ShotCoachSession: ObservableObject {
     private var latest: (framing: Framing, change: FramingChange, advice: CoachAdvice)?
     /// Shows the whole adjustment the next time it frames: on a fresh visit and when the subject changes.
     private var wantsShow = true
+    /// The phone's tilt now, as the angle that levels it. The viewfinder follows it at once, without the hold
+    /// that framing waits for: a turn measured a moment ago, while the phone was still being raised, would
+    /// tilt a picture that is held straight by the time the shutter is pressed.
+    private var levelNow = 0.0
+    /// Whether levelling is on screen, so the turn follows the phone from now on.
+    private var levelling = false
 
     /// A new framing must hold this long before the viewfinder moves, so it never chases every wobble.
     static let settleNew: TimeInterval = 0.5
@@ -113,6 +123,13 @@ final class ShotCoachSession: ObservableObject {
 
     func receive(_ reading: SceneReading) {
         guard isOn else { return }
+        levelNow = AutoFramer.levelAngle(for: reading)
+        if levelling, abs(framing.angle - levelNow) >= 0.6 {
+            withAnimation(.easeOut(duration: 0.25)) { framing = framing.levelled(levelNow) }
+            if change.levelled != nil || levelNow != 0 {
+                withAnimation(Motion.settle) { change.levelled = levelNow == 0 ? nil : abs(levelNow) }
+            }
+        }
         let now = Date()
         // What is being shot: the tapped thing, else the best guess, which must win three frames in a row.
         if let point = subject {
@@ -180,6 +197,7 @@ final class ShotCoachSession: ObservableObject {
                     change = goalChange
                     state = .framing
                 }
+                levelling = true
                 candidate = nil
                 stableSince = now
             }
@@ -237,11 +255,13 @@ final class ShotCoachSession: ObservableObject {
                 case .found:
                     withAnimation(Motion.settle) { self.found = box }
                 case .level:
-                    let fit = AutoFramer.fitTurn(angle: goal.angle)
-                    withAnimation(Self.glide) { self.framing = Framing(scale: min(self.framing.scale, fit), angle: goal.angle) }
-                    withAnimation(Motion.settle) { self.change.levelled = goalChange.levelled }
+                    let fit = AutoFramer.fitTurn(angle: self.levelNow)
+                    withAnimation(Self.glide) { self.framing = Framing(scale: min(self.framing.scale, fit), angle: self.levelNow) }
+                    withAnimation(Motion.settle) { self.change.levelled = self.levelNow == 0 ? nil : abs(self.levelNow) }
+                    self.levelling = true
                 case .frame:
-                    withAnimation(Self.glide) { self.framing = goal }
+                    withAnimation(Self.glide) { self.framing = goal.levelled(self.levelNow) }
+                    self.levelling = true
                     withAnimation(Motion.settle) {
                         self.change.zoom = goalChange.zoom
                         self.change.placed = goalChange.placed
@@ -263,12 +283,15 @@ final class ShotCoachSession: ObservableObject {
             }
             guard !Task.isCancelled else { return }
             if !cameraSet { self.applying = Task { await self.applyCamera(plan) } }
-            withAnimation(Self.glide) { self.framing = goal }
+            withAnimation(Self.glide) { self.framing = goal.levelled(self.levelNow) }
+            self.levelling = true
+            var ended = goalChange
+            ended.levelled = self.levelNow == 0 ? nil : abs(self.levelNow)
             withAnimation(Motion.settle) {
                 self.found = nil
                 self.step = nil
                 self.steps = []
-                self.change = goalChange
+                self.change = ended
                 self.appliedNotes = plan.notes
                 self.liveLook = plan.look
                 self.state = .locked
@@ -278,6 +301,7 @@ final class ShotCoachSession: ObservableObject {
             self.stableSince = Date()
             self.show = nil
             self.latest = nil
+            self.revealBeforeAndAfter()
         }
     }
 
@@ -309,7 +333,22 @@ final class ShotCoachSession: ObservableObject {
         stableSince = Date()
     }
 
+    /// Before and after, once per new scene: the original for a moment, then the adjusted picture again.
+    private func revealBeforeAndAfter() {
+        reveal?.cancel()
+        reveal = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, !Task.isCancelled, self.state == .locked else { return }
+            self.revealing = true
+            try? await Task.sleep(for: .milliseconds(900))
+            self.revealing = false
+        }
+    }
+
     private func cancelShow() {
+        reveal?.cancel()
+        reveal = nil
+        revealing = false
         show?.cancel()
         show = nil
         latest = nil
@@ -330,6 +369,8 @@ final class ShotCoachSession: ObservableObject {
         advice = nil
         candidate = nil
         lostSince = nil
+        levelling = false
+        levelNow = 0
         framing = .identity
         change = FramingChange()
         appliedNotes = []

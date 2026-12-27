@@ -28,6 +28,13 @@ struct Framing: Equatable {
         return CGPoint(x: min(1, max(0, Double(centre.x) + rx / aspect)), y: min(1, max(0, Double(centre.y) + ry)))
     }
 
+    /// The same window turned to `angle` instead, made small enough to stay on the frame.
+    func levelled(_ angle: Double) -> Framing {
+        let scale = min(scale, AutoFramer.fitTurn(angle: angle))
+        let centre = AutoFramer.window(scale: scale, angle: angle, key: centre, target: CGPoint(x: 0.5, y: 0.5))
+        return Framing(centre: centre, scale: scale, angle: angle)
+    }
+
     /// Whether `other` is close enough that the viewfinder should not move for it.
     func isClose(to other: Framing) -> Bool {
         abs(centre.x - other.centre.x) < 0.025 && abs(centre.y - other.centre.y) < 0.025
@@ -52,14 +59,8 @@ enum AutoFramer {
 
     static func framing(for advice: CoachAdvice, reading: SceneReading) -> (Framing, FramingChange) {
         var change = FramingChange()
-        // Level: the horizon when there is a trustworthy one, else the phone's own tilt.
-        var angle = 0.0
-        if let tilt = reading.horizonTilt {
-            angle = tilt * 180 / .pi
-        } else if let roll = reading.roll {
-            angle = roll
-        }
-        if abs(angle) < 0.6 || abs(angle) > 10 { angle = 0 } else { change.levelled = abs(angle) }
+        let angle = levelAngle(for: reading)
+        if angle != 0 { change.levelled = abs(angle) }
 
         // The largest window that still fills the frame once turned.
         let fitTurn = fitTurn(angle: angle)
@@ -106,6 +107,21 @@ enum AutoFramer {
         if scale < 0.97 { change.zoom = 1 / scale }
         if key != nil, let target, let key, abs(key.x - target.x) > 0.02 || abs(key.y - target.y) > 0.02 { change.placed = advice.recipe }
         return (Framing(centre: centre, scale: scale, angle: angle), change)
+    }
+
+    /// How far to turn the picture to level it, in degrees clockwise. The phone's own tilt comes first: it is
+    /// measured, and a straight scene held straight reads 0, so levelling can never tilt it. Vision's horizon is
+    /// only a fallback without motion data: indoors it finds "horizons" in mantels, shelves and walls, and a
+    /// slightly wrong one used to win over the phone and turn a straight room crooked.
+    static func levelAngle(for reading: SceneReading) -> Double {
+        if let roll = reading.roll { return levelAngle(roll: roll) }
+        if let tilt = reading.horizonTilt { return levelAngle(roll: tilt * 180 / .pi) }
+        return 0
+    }
+
+    /// A tilt worth levelling: under 0.6 degrees is already straight; over 10 is meant.
+    static func levelAngle(roll: Double) -> Double {
+        abs(roll) < 0.6 || abs(roll) > 10 ? 0 : roll
     }
 
     /// The largest window that still fills the frame once turned by `angle` degrees.

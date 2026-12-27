@@ -84,6 +84,35 @@ final class PostcardTests: XCTestCase {
         XCTAssertEqual(PostcardStore(directory: folder).nextSerial, 3)
     }
 
+    /// 存原图 hands the library the camera's own bytes in a file named for what they are, and can fall back to a JPEG
+    /// that keeps orientation and date.
+    func testOriginalPhotoIsReadyForThePhotoLibrary() throws {
+        let taken = "2026:12:24 09:30:00"
+        let bytes = NSMutableData()
+        let target = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(target, try street(), [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: taken]
+        ] as [CFString: Any] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(target))
+        let data = bytes as Data
+
+        let file = try PhotoSaver.temporaryFile(for: data)
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertEqual(file.pathExtension, "png")
+        XCTAssertEqual(try Data(contentsOf: file), data)
+
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(try XCTUnwrap(PhotoSaver.jpeg(from: data)) as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetType(source) as String?, "public.jpeg")
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(properties[kCGImagePropertyOrientation] as? Int, 6)
+        XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 400)
+        let exif = try XCTUnwrap(properties[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        XCTAssertEqual(exif[kCGImagePropertyExifDateTimeOriginal] as? String, taken)
+
+        XCTAssertThrowsError(try PhotoSaver.temporaryFile(for: Data("not a photo".utf8)))
+    }
+
     /// The camera's original photo is kept with its card, byte for byte, and follows it through delete and undo.
     @MainActor
     func testOriginalPhotoIsKeptWithTheCard() async throws {
@@ -675,6 +704,29 @@ final class PostcardTests: XCTestCase {
         XCTAssertEqual(model.store.cards.first?.mapStamp, card.mapStamp, "the copy on the map is still up to date")
     }
 
+    func testTheFacesOfAPostcardAreKeptWithoutMakingItsMapCopyOld() async throws {
+        let finder = SlowFinder()
+        finder.finish()
+        let model = slowModel(finder, writer: nil)
+        let face = FaceBox(vision: CGRect(x: 0.5, y: 0.6, width: 0.1, height: 0.1))
+        model.faceFinder = { _ in [face] }
+        model.develop(try street())
+        let first = try await opened(model)
+        let id = try XCTUnwrap(first).card.id
+        try await wait { model.store.cards.first?.faces != nil && model.store.cards.first?.focus != nil }
+        var card = try XCTUnwrap(model.store.cards.first)
+        XCTAssertEqual(card.faces, [face])
+        XCTAssertEqual(face.y, 0.3, accuracy: 0.001)
+        XCTAssertEqual(PostcardStore(directory: folder).cards.first?.faces, [face])
+        let stamp = card.mapStamp
+        // A card from an older version gets them when it is opened.
+        card.faces = nil
+        model.update(card)
+        XCTAssertEqual(card.mapStamp, stamp)
+        await model.findFaces(for: card, art: UIImage(cgImage: try street()))
+        XCTAssertEqual(model.store.cards.first(where: { $0.id == id })?.faces, [face])
+    }
+
     func testNewPostcardGetsTheWrittenDefaultMessage() async throws {
         struct FixedWriter: MessageWriting {
             func message(for photo: CGImage) -> String? { "雨停了，石板路还湿着。我慢慢走，把这一段路寄给你。" }
@@ -748,6 +800,25 @@ final class PostcardTests: XCTestCase {
         XCTAssert(MessageSampler.sentenceEnds.contains(try XCTUnwrap(text.last)), text)
         let traditional = MessageWriter(traditional: true, bundle: Bundle(for: AppModel.self))
         XCTAssertNotNil(traditional.message(for: try street(width: 800, height: 600), seed: 7))
+    }
+
+    func testAPhotoOfPeopleGetsWordsAboutThePlaceAndEachRewriteDiffers() throws {
+        let photo = try street(width: 800, height: 600)
+        let writer = MessageWriter(traditional: false, bundle: Bundle(for: AppModel.self))
+        writer.isOfPeople = { _ in true }
+        writer.setting = { _ in .night }
+        let allowed = Set(PlaceWords.lines(for: .night) + PlaceWords.lines(for: .anywhere))
+        var last: String?
+        for _ in 0 ..< 30 {
+            let text = try XCTUnwrap(writer.message(for: photo))
+            XCTAssertTrue(allowed.contains(text), text)
+            XCTAssertNotEqual(text, last)
+            last = text
+        }
+        let traditional = MessageWriter(traditional: true, bundle: Bundle(for: AppModel.self))
+        traditional.isOfPeople = writer.isOfPeople
+        traditional.setting = writer.setting
+        XCTAssertFalse(allowed.contains(try XCTUnwrap(traditional.message(for: photo))), "converted")
     }
 
     func testOnlyMessagesThePersonWroteCountAsWritten() throws {
