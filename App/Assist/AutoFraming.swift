@@ -86,7 +86,9 @@ enum AutoFramer {
         if let box = subject {
             let wanted: Double
             switch advice.intent {
-            case .person(.fullBody): wanted = Double(box.height) / 0.62
+            case .person(.fullBody):
+                // Small and whole: three-quarter, head to knees filling about three quarters of the height.
+                wanted = Double(box.height) / (reading.mainPerson?.threeQuarter != nil ? 0.75 : 0.62)
             case .person(.halfBody): wanted = Double(box.height) / 0.75
             case .person(.closeUp): wanted = Double(box.height) / 0.8
             case .group: wanted = Double(max(box.width / 0.8, box.height / 0.75))
@@ -164,6 +166,7 @@ enum AutoFramer {
             if framing == .closeUp, let face = person.face {
                 return face.insetBy(dx: -face.width * 0.8, dy: -face.height * 0.9)
             }
+            if framing == .fullBody, let kept = person.threeQuarter { return kept }
             return person.body
         case let .subject(point):
             return reading.subjects.first { $0.insetBy(dx: -0.03, dy: -0.03).contains(point) }
