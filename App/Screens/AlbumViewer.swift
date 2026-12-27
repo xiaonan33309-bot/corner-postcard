@@ -255,7 +255,9 @@ struct AlbumViewer: View {
         working = true
         defer { working = false }
         guard let draft = await model.draft(for: card),
-              let image = PostcardExporter.image(layout: card.layout, content: model.content(for: draft)) else { return }
+              let image = PostcardExporter.image(layout: card.layout, content: model.content(for: draft)) else {
+            return model.report(PhotoSaver.SaveError.failed)
+        }
         do {
             try await PhotoSaver.save(image, asPNG: true)
             show("明信片已存到相册")
@@ -267,7 +269,7 @@ struct AlbumViewer: View {
     private func saveArt(_ card: Postcard) async {
         working = true
         defer { working = false }
-        guard let art = await store.loadArt(for: card) else { return }
+        guard let art = await store.loadArt(for: card) else { return model.report(PhotoSaver.SaveError.failed) }
         do {
             try await PhotoSaver.save(art, asPNG: false)
             show("画面已存到相册（不带边框和文字）")
