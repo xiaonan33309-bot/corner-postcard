@@ -74,6 +74,22 @@ final class ShotCoachTests: XCTestCase {
         XCTAssertGreaterThan(advice.camera.look.vibrance, 0.1)
     }
 
+    func testSceneryLookIsStrongEnoughToSee() {
+        // The adjusted picture must look clearly better than the original, not barely different.
+        let look = coach.advise(level(SceneReading(horizonTilt: 0, horizonY: 0.5, tags: [.sky])), intent: .scenery).camera.look
+        XCTAssertGreaterThanOrEqual(look.contrast, 0.15)
+        XCTAssertGreaterThanOrEqual(look.vibrance, 0.4)
+    }
+
+    func testBlownSkyKeepsItsColour() {
+        var stats = LuminanceStats()
+        stats.histogram = Array(repeating: 0, count: LuminanceStats.bins)
+        stats.histogram[LuminanceStats.bins / 2] = 0.9
+        stats.histogram[LuminanceStats.bins - 1] = 0.1
+        let reading = level(SceneReading(horizonTilt: 0, horizonY: 0.5, tags: [.sky], luminance: stats))
+        XCTAssertGreaterThan(coach.advise(reading, intent: .scenery).camera.look.highlights, 0)
+    }
+
     func testBacklitFaceIsBrightenedAndShadowsLifted() {
         var stats = LuminanceStats()
         stats.grid = Array(repeating: 0.85, count: LuminanceStats.columns * LuminanceStats.rows)
@@ -218,6 +234,36 @@ final class ShotCoachTests: XCTestCase {
         XCTAssertEqual(framing.angle, 3, accuracy: 0.01)
         XCTAssertEqual(change.levelled ?? 0, 3, accuracy: 0.01)
         XCTAssertLessThan(framing.scale, 1)
+    }
+
+    func testPhoneHeldStraightIsNeverTurnedByAFalseHorizon() {
+        // Indoors Vision reads mantels and shelves as a slightly sloping horizon; the phone itself is straight.
+        var reading = SceneReading(horizonTilt: 4 * .pi / 180, horizonY: 0.3)
+        reading.roll = 0
+        let advice = coach.advise(reading, intent: .scenery)
+        let (framing, change) = AutoFramer.framing(for: advice, reading: reading)
+        XCTAssertEqual(framing.angle, 0, accuracy: 0.001)
+        XCTAssertNil(change.levelled)
+    }
+
+    func testTiltedPhoneIsLevelledByItsOwnTiltNotTheHorizon() {
+        var reading = SceneReading(horizonTilt: -2 * .pi / 180, horizonY: 0.5, tags: [.sky])
+        reading.roll = 4
+        XCTAssertEqual(AutoFramer.levelAngle(for: reading), 4, accuracy: 0.001)
+        // Without motion data the horizon is the fallback.
+        reading.roll = nil
+        XCTAssertEqual(AutoFramer.levelAngle(for: reading), -2, accuracy: 0.001)
+    }
+
+    func testRelevellingKeepsTheWindowOnTheFrame() {
+        let framing = Framing(centre: CGPoint(x: 0.3, y: 0.3), scale: 0.6, angle: 0)
+        let turned = framing.levelled(8)
+        XCTAssertEqual(turned.angle, 8)
+        XCTAssertLessThanOrEqual(turned.scale, AutoFramer.fitTurn(angle: 8) + 1e-9)
+        let fixed = AutoFramer.window(scale: turned.scale, angle: 8, key: turned.centre, target: CGPoint(x: 0.5, y: 0.5))
+        XCTAssertEqual(fixed.x, turned.centre.x, accuracy: 1e-9)
+        XCTAssertEqual(fixed.y, turned.centre.y, accuracy: 1e-9)
+        XCTAssertEqual(turned.levelled(0).angle, 0)
     }
 
     func testAutoFramingKeepsEveryoneInAGroup() {
