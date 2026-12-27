@@ -34,6 +34,20 @@ struct CornerPostcardApp: App {
     private static func launchModel(folder: URL, defaults: UserDefaults) -> AppModel {
         let model = AppModel(store: PostcardStore(directory: folder.appendingPathComponent("Postcards")),
                              signature: SignatureStore(defaults: defaults, directory: folder))
+        #if DEBUG
+        // Check-ins in other places: -map-test-own "35.68,139.76;37.79,-122.41"
+        let places = UserDefaults.standard.string(forKey: "map-test-own")?.split(separator: ";") ?? []
+        for (index, place) in places.enumerated() {
+            let numbers = place.split(separator: ",").compactMap { Double($0) }
+            let picture = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).image { context in
+                UIColor.systemTeal.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 300, height: 200))
+            }
+            guard numbers.count == 2, let art = picture.cgImage else { continue }
+            _ = try? model.store.add(art: art, date: Date(timeIntervalSinceNow: Double(index - places.count) * 86_400),
+                                     location: GeoPoint(latitude: numbers[0], longitude: numbers[1]))
+        }
+        #endif
         // The first drawing fails, to walk through what the person sees then.
         if ProcessInfo.processInfo.arguments.contains("-fail-first-drawing") { model.renderer = FailsOnce(next: model.renderer) }
         return model

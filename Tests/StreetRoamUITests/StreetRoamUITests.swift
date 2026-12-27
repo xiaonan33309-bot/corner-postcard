@@ -661,6 +661,33 @@ final class StreetRoamUITests: XCTestCase {
         XCTAssertTrue(withdraw.waitForNonExistence(timeout: 20))
     }
 
+    /// Check-ins on both sides of the Pacific: 我拍的 opens on them, not on the empty middle around Africa.
+    @MainActor
+    func testOwnMapShowsCardsOnBothSidesOfThePacific() throws {
+        for (own, pins) in [("35.68,139.76;34.69,135.50;37.79,-122.41", 2), ("35.68,139.76;21.31,-157.86", 2)] {
+            let app = launch("-map-test-place", "37.79,-122.41", "-map-test-own", own)
+            passWelcome(app)
+            XCTAssertTrue(app.buttons["tab-mine"].waitForExistence(timeout: 15))
+            sleep(3)
+            app.buttons["tab-mine"].tap()
+            sleep(4)
+            let window = app.windows.firstMatch.frame
+            func shown(in part: CGRect) -> Int {
+                app.descendants(matching: .any).matching(identifier: "own-pin").allElementsBoundByIndex
+                    .filter { part.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }.count
+            }
+            XCTAssertGreaterThanOrEqual(shown(in: window), pins, own)
+            keepScreenshot(app, named: "map-mine-pacific-ui.png")
+            if own.contains("37.79") {
+                // The locate button goes to the card where the person is.
+                app.buttons["locate"].tap()
+                sleep(4)
+                XCTAssertGreaterThanOrEqual(shown(in: window.insetBy(dx: window.width / 4, dy: window.height / 4)), 1)
+            }
+            app.terminate()
+        }
+    }
+
     /// Close to the streets the map stands in 3D by itself, further away it lies flat; no button for it.
     @MainActor
     func testTheMapStandsIn3DCloseUpAndLiesFlatFurtherAway() throws {

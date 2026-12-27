@@ -332,9 +332,11 @@ struct MapHomeScreen: View {
                         }
                         .annotationTitles(.hidden)
                     }
-                } else if ownCards.count > 1 {
-                    MapPolyline(coordinates: ownCards.compactMap { $0.location?.coordinate })
-                        .stroke(Quiet.dusk.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [1, 6]))
+                } else {
+                    ForEach(Array(Footsteps.lines(along: ownPoints).enumerated()), id: \.offset) { _, line in
+                        MapPolyline(coordinates: line.map(\.coordinate))
+                            .stroke(Quiet.dusk.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [1, 6]))
+                    }
                 }
                 ForEach(mine) { stack in
                     ownPin(stack)
@@ -549,8 +551,9 @@ struct MapHomeScreen: View {
         }
     }
 
-    /// Moves the map to the automatic range (世界) or around all own check-ins (我拍的).
-    private func fit() {
+    /// Moves the map to the automatic range (世界) or around the own check-ins (我拍的); there the
+    /// locate button goes to those around the person instead.
+    private func fit(aroundPerson: Bool = false) {
         switch tab {
         case .world:
             if map.manual, let left = map.shownRegion {
@@ -564,7 +567,15 @@ struct MapHomeScreen: View {
                 : MKCoordinateRegion(center: center.coordinate, latitudinalMeters: radius * 2.4, longitudinalMeters: radius * 2.4)
             move(to: region)
         case .mine:
-            if let region = Self.region(around: ownPoints) { move(to: region) }
+            if aroundPerson, let userPoint {
+                let near = ownPoints.filter { userPoint.distance(to: $0) <= AutoRange.country }
+                let radius = near.isEmpty ? 5_000 : AutoRange.radius(around: userPoint, postcards: near)
+                move(to: MKCoordinateRegion(center: userPoint.coordinate, latitudinalMeters: radius * 2.4, longitudinalMeters: radius * 2.4))
+                return
+            }
+            guard let frame = OwnRange.frame(ownPoints) else { return }
+            move(to: MKCoordinateRegion(center: frame.center.coordinate,
+                                        span: MKCoordinateSpan(latitudeDelta: frame.latitudeSpan, longitudeDelta: frame.longitudeSpan)))
         }
     }
 
@@ -585,26 +596,11 @@ struct MapHomeScreen: View {
         }
     }
 
-    /// Room for every point, never closer than a few streets.
-    private static func region(around points: [MapPoint]) -> MKCoordinateRegion? {
-        guard let first = points.first else { return nil }
-        var south = first.latitude, north = first.latitude, west = first.longitude, east = first.longitude
-        for point in points {
-            south = min(south, point.latitude)
-            north = max(north, point.latitude)
-            west = min(west, point.longitude)
-            east = max(east, point.longitude)
-        }
-        return MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: (south + north) / 2, longitude: (west + east) / 2),
-                                  span: MKCoordinateSpan(latitudeDelta: min(max((north - south) * 1.5, 0.02), 150),
-                                                         longitudeDelta: min(max((east - west) * 1.4, 0.02), 340)))
-    }
-
     /// The same place within a third of the span, and no more than `zoom` times closer or further.
     private static func close(_ shown: MKCoordinateRegion, to target: MKCoordinateRegion, zoom: Double) -> Bool {
         let latSpan = max(target.span.latitudeDelta, 0.0001)
         let shift = abs(shown.center.latitude - target.center.latitude) / latSpan
-            + abs(shown.center.longitude - target.center.longitude) / max(target.span.longitudeDelta, 0.0001)
+            + abs((shown.center.longitude - target.center.longitude).remainder(dividingBy: 360)) / max(target.span.longitudeDelta, 0.0001)
         let ratio = shown.span.latitudeDelta / latSpan
         return shift < 0.33 && ratio > 1 / zoom && ratio < zoom
     }
@@ -650,7 +646,7 @@ struct MapHomeScreen: View {
                 location.start(for: .map, askIfNeeded: Self.asksForLocation)
                 await map.refit(around: userPoint, own: ownPoints)
                 // They may have tapped again, or moved on, while the postcards came in.
-                if !following, !map.manual { fit() }
+                if !following, !map.manual { fit(aroundPerson: true) }
             }
         }
         .accessibilityIdentifier("locate")
