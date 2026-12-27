@@ -84,6 +84,35 @@ final class PostcardTests: XCTestCase {
         XCTAssertEqual(PostcardStore(directory: folder).nextSerial, 3)
     }
 
+    /// 存原图 hands the library the camera's own bytes in a file named for what they are, and can fall back to a JPEG
+    /// that keeps orientation and date.
+    func testOriginalPhotoIsReadyForThePhotoLibrary() throws {
+        let taken = "2026:12:24 09:30:00"
+        let bytes = NSMutableData()
+        let target = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(target, try street(), [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: taken]
+        ] as [CFString: Any] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(target))
+        let data = bytes as Data
+
+        let file = try PhotoSaver.temporaryFile(for: data)
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertEqual(file.pathExtension, "png")
+        XCTAssertEqual(try Data(contentsOf: file), data)
+
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(try XCTUnwrap(PhotoSaver.jpeg(from: data)) as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetType(source) as String?, "public.jpeg")
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(properties[kCGImagePropertyOrientation] as? Int, 6)
+        XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 400)
+        let exif = try XCTUnwrap(properties[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        XCTAssertEqual(exif[kCGImagePropertyExifDateTimeOriginal] as? String, taken)
+
+        XCTAssertThrowsError(try PhotoSaver.temporaryFile(for: Data("not a photo".utf8)))
+    }
+
     /// The camera's original photo is kept with its card, byte for byte, and follows it through delete and undo.
     @MainActor
     func testOriginalPhotoIsKeptWithTheCard() async throws {
@@ -673,6 +702,29 @@ final class PostcardTests: XCTestCase {
         XCTAssertNotNil(model.store.cards.first?.suggestedFocus)
         XCTAssertNil(model.store.cards.first?.focus)
         XCTAssertEqual(model.store.cards.first?.mapStamp, card.mapStamp, "the copy on the map is still up to date")
+    }
+
+    func testTheFacesOfAPostcardAreKeptWithoutMakingItsMapCopyOld() async throws {
+        let finder = SlowFinder()
+        finder.finish()
+        let model = slowModel(finder, writer: nil)
+        let face = FaceBox(vision: CGRect(x: 0.5, y: 0.6, width: 0.1, height: 0.1))
+        model.faceFinder = { _ in [face] }
+        model.develop(try street())
+        let first = try await opened(model)
+        let id = try XCTUnwrap(first).card.id
+        try await wait { model.store.cards.first?.faces != nil && model.store.cards.first?.focus != nil }
+        var card = try XCTUnwrap(model.store.cards.first)
+        XCTAssertEqual(card.faces, [face])
+        XCTAssertEqual(face.y, 0.3, accuracy: 0.001)
+        XCTAssertEqual(PostcardStore(directory: folder).cards.first?.faces, [face])
+        let stamp = card.mapStamp
+        // A card from an older version gets them when it is opened.
+        card.faces = nil
+        model.update(card)
+        XCTAssertEqual(card.mapStamp, stamp)
+        await model.findFaces(for: card, art: UIImage(cgImage: try street()))
+        XCTAssertEqual(model.store.cards.first(where: { $0.id == id })?.faces, [face])
     }
 
     func testNewPostcardGetsTheWrittenDefaultMessage() async throws {
