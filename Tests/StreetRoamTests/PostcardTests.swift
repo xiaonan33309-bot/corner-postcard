@@ -113,8 +113,8 @@ final class PostcardTests: XCTestCase {
         XCTAssertThrowsError(try PhotoSaver.temporaryFile(for: Data("not a photo".utf8)))
     }
 
-    /// 存原图 saves the whole photo in the colours the drawing screen showed: same size, turn and date, AI 构图's look on it.
-    func testSavedPhotoHasTheLookOfTheDrawingScreen() async throws {
+    /// 存调色照片 saves the whole photo in the colours the drawing screen showed: same size, turn and date, AI 构图's look on it.
+    func testTonedPhotoHasTheLookOfTheDrawingScreen() async throws {
         let taken = "2026:12:24 09:30:00"
         let bytes = NSMutableData()
         let target = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, "public.jpeg" as CFString, 1, nil))
@@ -131,7 +131,7 @@ final class PostcardTests: XCTestCase {
         let card = try XCTUnwrap(PostcardStore(directory: folder).cards.first)
         XCTAssertEqual(card.look, look, "kept across launches")
 
-        let savedData = await store.photoToSave(for: card)
+        let savedData = await store.tonedPhoto(for: card)
         let saved = try XCTUnwrap(savedData)
         let source = try XCTUnwrap(CGImageSourceCreateWithData(saved as CFData, nil))
         let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
@@ -139,6 +139,9 @@ final class PostcardTests: XCTestCase {
         XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 400)
         let exif = try XCTUnwrap(properties[kCGImagePropertyExifDictionary] as? [CFString: Any])
         XCTAssertEqual(exif[kCGImagePropertyExifDateTimeOriginal] as? String, taken)
+
+        let untouched = await store.originalPhoto(for: card)
+        XCTAssertEqual(untouched, original, "存原图 stays the camera's own file")
 
         // The drawing gets this very picture: the look on the upright photo.
         let shown = try XCTUnwrap(ToneRenderer.apply(look, to: PhotoInput.uprightImage(from: original)))

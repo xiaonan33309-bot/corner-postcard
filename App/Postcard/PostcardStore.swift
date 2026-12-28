@@ -232,11 +232,11 @@ final class PostcardStore: ObservableObject {
         return await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
     }
 
-    /// What 存原图 saves: the whole camera photo at full size, in the colours the drawing screen showed.
-    func photoToSave(for card: Postcard) async -> Data? {
+    /// What 存调色照片 saves: the whole camera photo at full size, in the colours the drawing screen showed.
+    func tonedPhoto(for card: Postcard) async -> Data? {
         guard let original = await originalPhoto(for: card) else { return nil }
         let look = card.look ?? .none
-        return await Task.detached(priority: .userInitiated) { ToneRenderer.developed(original, look: look) ?? original }.value
+        return await Task.detached(priority: .userInitiated) { ToneRenderer.developed(original, look: look) }.value
     }
 
     /// The full picture, for the open postcard. A few recent ones stay cached.
