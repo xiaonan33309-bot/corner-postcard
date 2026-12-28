@@ -206,10 +206,61 @@ enum RouteRules {
     }
 }
 
+/// The part of the map 我拍的 opens on.
+enum OwnRange {
+    /// The most degrees of longitude the points may lie apart. Zoomed all the way out, an iPhone held upright shows
+    /// 75 to 90 of the earth's 360 degrees; the rest is room for the pins at the edges.
+    static let widest = 65.0
+
+    /// Room for every point, never closer than a few streets. The earth is round: Tokyo and Honolulu are framed
+    /// across the Pacific, not around Africa. Points too far apart for one screen: the part with the most of them,
+    /// and of two such parts the one with the newest (the last in `points`).
+    static func frame(_ points: [MapPoint]) -> (center: MapPoint, latitudeSpan: Double, longitudeSpan: Double)? {
+        var best: (shown: [Int], west: Double, width: Double)?
+        for start in points {
+            // How far east of this point each of them lies.
+            let east = points.map { point -> Double in
+                let degrees = (point.longitude - start.longitude).truncatingRemainder(dividingBy: 360)
+                return degrees < 0 ? degrees + 360 : degrees
+            }
+            let shown = points.indices.filter { east[$0] <= widest }
+            let width = shown.map { east[$0] }.max() ?? 0
+            if let best, (best.shown.count, best.shown.last ?? 0, -best.width) >= (shown.count, shown.last ?? 0, -width) { continue }
+            best = (shown, start.longitude, width)
+        }
+        guard let best else { return nil }
+        let latitudes = best.shown.map { points[$0].latitude }
+        guard let south = latitudes.min(), let north = latitudes.max() else { return nil }
+        return (MapPoint(latitude: (south + north) / 2, longitude: (best.west + best.width / 2).remainder(dividingBy: 360)),
+                min(max((north - south) * 1.5, 0.02), 150), max(best.width * 1.4, 0.02))
+    }
+}
+
 /// The dotted footsteps in 3D: a line drawn on the map makes MapKit flatten the ground again, so there they are
 /// single dots.
 enum Footsteps {
     static let maxDots = 80
+
+    /// The way from point to point as lines for the flat map, each leg the short way around the earth. MapKit draws a
+    /// line over the 180th meridian the long way, so there the line ends at one edge and goes on at the other.
+    static func lines(along points: [MapPoint]) -> [[MapPoint]] {
+        guard let first = points.first else { return [] }
+        var lines: [[MapPoint]] = []
+        var line = [first]
+        for (from, to) in zip(points, points.dropFirst()) {
+            let dLon = (to.longitude - from.longitude).remainder(dividingBy: 360)
+            let edge = dLon > 0 ? 180.0 : -180.0
+            if abs(from.longitude + dLon) > 180 {
+                let latitude = from.latitude + (to.latitude - from.latitude) * (edge - from.longitude) / dLon
+                line.append(MapPoint(latitude: latitude, longitude: edge))
+                lines.append(line)
+                line = [MapPoint(latitude: latitude, longitude: -edge)]
+            }
+            line.append(to)
+        }
+        if line.count > 1 { lines.append(line) }
+        return lines
+    }
 
     /// Points every `spacing` degrees of latitude along the way, only inside the box around `center`.
     static func dots(along points: [MapPoint], spacing: Double, center: MapPoint, latitudeReach: Double, longitudeReach: Double) -> [MapPoint] {
@@ -219,11 +270,13 @@ enum Footsteps {
         // The same way walked twice has its dots only once.
         var seen: Set<MapPoint> = []
         for (from, to) in zip(points, points.dropFirst()) {
-            let dLat = to.latitude - from.latitude, dLon = to.longitude - from.longitude
+            let dLat = to.latitude - from.latitude, dLon = (to.longitude - from.longitude).remainder(dividingBy: 360)
+            // On the center's side of the 180th meridian.
+            let fromLongitude = center.longitude + (from.longitude - center.longitude).remainder(dividingBy: 360)
             // The part of this leg inside the box, as shares of its length.
             var start = 0.0, end = 1.0
             for (origin, delta, middle, reach) in [(from.latitude, dLat, center.latitude, latitudeReach),
-                                                   (from.longitude, dLon, center.longitude, longitudeReach)] {
+                                                   (fromLongitude, dLon, center.longitude, longitudeReach)] {
                 if delta == 0 {
                     if abs(origin - middle) > reach { end = -1 }
                     continue
@@ -239,7 +292,7 @@ enum Footsteps {
             var index = max(1, (start / step).rounded(.up))
             while index * step <= min(end, 1 - step / 2) {
                 if dots.count == maxDots { return dots }
-                let dot = MapPoint(latitude: from.latitude + dLat * index * step, longitude: from.longitude + dLon * index * step)
+                let dot = MapPoint(latitude: from.latitude + dLat * index * step, longitude: (from.longitude + dLon * index * step).remainder(dividingBy: 360))
                 if seen.insert(dot).inserted { dots.append(dot) }
                 index += 1
             }
