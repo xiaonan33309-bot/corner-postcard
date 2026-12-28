@@ -211,6 +211,7 @@ struct AlbumViewer: View {
             SaveMenu(hasOriginal: card.photoFile != nil,
                      postcard: { Task { await savePostcard(card) } },
                      art: { Task { await saveArt(card) } },
+                     toned: { Task { await saveToned(card) } },
                      original: { Task { await saveOriginal(card) } }) {
                 BarLabel(title: "保存", systemImage: "square.and.arrow.down")
             }
@@ -273,6 +274,18 @@ struct AlbumViewer: View {
         do {
             try await PhotoSaver.save(art, asPNG: false)
             show("画面已存到相册（不带边框和文字）")
+        } catch {
+            model.report(error)
+        }
+    }
+
+    private func saveToned(_ card: Postcard) async {
+        working = true
+        defer { working = false }
+        do {
+            guard let data = await store.tonedPhoto(for: card) else { throw PhotoSaver.SaveError.failed }
+            try await PhotoSaver.save(data: data)
+            show("调色照片已存到相册")
         } catch {
             model.report(error)
         }

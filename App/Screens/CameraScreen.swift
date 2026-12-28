@@ -551,7 +551,7 @@ struct CameraScreen: View {
                     photo = toned
                 }
             }
-            model.develop(photo, original: original, at: camera.state == .running ? model.location.current : LocationService.testPoint)
+            model.develop(photo, original: original, look: look, at: camera.state == .running ? model.location.current : LocationService.testPoint)
         } catch {
             model.report(error)
         }

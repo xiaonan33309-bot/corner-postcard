@@ -115,8 +115,8 @@ final class AppModel: ObservableObject {
     /// Draws the photo, saves it as a new check-in and opens its postcards.
     /// `original` is the camera's own file for the photo, kept with the card for "存原图"; `date` is when an imported
     /// photo was taken. The photo is on disk before the drawing starts, so nothing that goes wrong can lose it.
-    func develop(_ photo: CGImage, original: Data? = nil, at place: GeoPoint? = nil, date: Date? = nil) {
-        let shot = PendingShot(created: date ?? Date(), location: place)
+    func develop(_ photo: CGImage, original: Data? = nil, look: ToneLook? = nil, at place: GeoPoint? = nil, date: Date? = nil) {
+        let shot = PendingShot(created: date ?? Date(), location: place, look: look)
         draw(photo, shot: shot, original: original, isNew: true)
     }
 
@@ -171,7 +171,7 @@ final class AppModel: ObservableObject {
                 try Task.checkCancellation()
                 guard let self else { return }
                 // Saved at once: the words and the subject are added when they are ready, usually long before this.
-                let card = try self.store.add(art: art, encoded: encoded, original: original, date: shot.created,
+                let card = try self.store.add(art: art, encoded: encoded, original: original, look: shot.look, date: shot.created,
                                               location: shot.location)
                 self.complete(card.id, message: message, subject: subject, faces: faces)
                 self.sourcePhoto = (card.id, photo)

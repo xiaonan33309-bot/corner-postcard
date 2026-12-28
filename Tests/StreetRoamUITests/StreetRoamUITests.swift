@@ -274,9 +274,9 @@ final class StreetRoamUITests: XCTestCase {
         keepScreenshot(app, named: "save-menu-ui.png")
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
         XCTAssertTrue(app.buttons["save-art"].waitForNonExistence(timeout: 5))
-        // The photo library takes each of the three. The "saved" line is up for two seconds, which a slow simulator can
+        // The photo library takes each of the four. The "saved" line is up for two seconds, which a slow simulator can
         // miss, but a refused save always leaves an alert that stays.
-        for id in ["save-original", "save-art", "save-postcard"] {
+        for id in ["save-original", "save-toned", "save-art", "save-postcard"] {
             app.buttons["save-menu"].tap()
             XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5))
             app.buttons[id].tap()

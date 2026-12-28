@@ -36,7 +36,7 @@ enum CompositionRecipe: Equatable {
 
 /// A colour and contrast adjustment for the photo: strong enough to see at a glance next to the original (the
 /// change must be felt), still believable.
-struct ToneLook: Equatable {
+struct ToneLook: Codable, Hashable {
     /// -1...1 as CIColorControls takes it, 0 = unchanged.
     var contrast = 0.0
     /// Vibrance: colour that leaves skin and already-strong colours alone.
