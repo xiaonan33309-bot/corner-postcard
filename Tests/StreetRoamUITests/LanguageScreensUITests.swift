@@ -273,10 +273,23 @@ final class LanguageScreensUITests: XCTestCase {
                 }
             }
             app.buttons["mine"].tap()
-            let withdraw = app.buttons["published-withdraw"]
-            for _ in 0..<6 where !(withdraw.exists && withdraw.isHittable) { app.swipeUp() }
+            let all = app.buttons["published-all"]
+            for _ in 0..<6 where !(all.exists && all.isHittable) { app.swipeUp() }
             sleep(1)
             preview(app, "\(language)-mine-published")
+            all.tap()
+            if app.buttons["published-select"].waitForExistence(timeout: 5) {
+                app.buttons["published-select"].tap()
+                app.buttons["published-card"].firstMatch.tap()
+                sleep(1)
+                preview(app, "\(language)-published-select")
+                app.buttons["published-select"].tap()
+                sleep(1)
+                app.buttons["published-card"].firstMatch.tap()
+                _ = app.buttons["published-withdraw"].firstMatch.waitForExistence(timeout: 5)
+                sleep(1)
+                preview(app, "\(language)-published-popup")
+            }
         }
     }
 

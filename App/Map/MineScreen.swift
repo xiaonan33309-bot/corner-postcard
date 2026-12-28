@@ -1,27 +1,28 @@
 import SwiftUI
 import UIKit
 
-/// 我的: the traveller card, counts, the postcards this person put on the map (withdraw one or all), the ones they
-/// kept, and a second page with the rules, help, blocked travellers and the other things seldom needed.
+/// 我的: the traveller card, counts, the newest postcards this person put on the map with a page of all of
+/// them, the ones they kept, and a page with the rules, help, blocked travellers and the other things seldom needed.
 struct MineScreen: View {
     let close: () -> Void
     @EnvironmentObject private var store: PostcardStore
     @EnvironmentObject private var map: SharedMapModel
     @EnvironmentObject private var travellers: TravellerStore
-    @EnvironmentObject private var images: MapImages
     @State private var confirmingWithdrawAll = false
     @State private var confirmingDeleteCard = false
-    @State private var deletingCard = false
+    @State private var working = false
     @State private var showingRules = false
     @State private var opened: MapHomeScreen.PopupRequest?
     @EnvironmentObject private var model: AppModel
     @State private var cardPicture: UIImage?
     @State private var showingLicenses = false
     @State private var showingModels = false
-    /// The second page: the rules, help, models, and leaving the map.
-    @State private var inSettings = false
+    /// The page over 我的: every postcard on the map, or the rules, help, models, and leaving the map.
+    private enum Page { case published, settings }
+    @State private var page: Page?
     @State private var updating: PostcardDraft?
-    @State private var withdrawing: SharedMapModel.PublishedEntry?
+    /// Asked about before they go: one opened postcard, or several chosen ones.
+    @State private var withdrawing: [SharedMapModel.PublishedEntry]?
     @State private var shared: SharedFile?
     @State private var toast: LocalizedStringKey?
     @EnvironmentObject private var updater: ModelUpdater
@@ -29,17 +30,10 @@ struct MineScreen: View {
 
     var body: some View {
         pages
-        .confirmationDialog(Text("从街角地图撤回这张？"), isPresented: Binding(get: { withdrawing != nil }, set: { if !$0 { withdrawing = nil } }),
-                            titleVisibility: .visible, presenting: withdrawing) { entry in
-            Button("撤回", role: .destructive) {
-                Task {
-                    do {
-                        try await map.withdraw(entry)
-                        flash("已从街角地图撤回")
-                    } catch { model.error = SharedMapError.text(for: error) }
-                }
-            }
-            .accessibilityIdentifier("withdraw-confirm")
+        .confirmationDialog(withdrawQuestion, isPresented: Binding(get: { withdrawing != nil }, set: { if !$0 { withdrawing = nil } }),
+                            titleVisibility: .visible, presenting: withdrawing) { entries in
+            Button("撤回", role: .destructive) { withdraw(entries) }
+                .accessibilityIdentifier("withdraw-confirm")
         } message: { _ in
             Text("别人不再看得到，本机打卡册里的会留下。")
         }
@@ -56,8 +50,8 @@ struct MineScreen: View {
         } message: {
             Text("昵称、编号和街角地图上的明信片都会删除，不能恢复。本机打卡册里的明信片会留下。")
         }
-        .overlay { if deletingCard { ProgressView().controlSize(.large).tint(Quiet.dusk) } }
-        .allowsHitTesting(!deletingCard)
+        .overlay { if working { ProgressView().controlSize(.large).tint(Quiet.dusk) } }
+        .allowsHitTesting(!working)
         .modifier(ErrorAlert())
         .sheet(isPresented: $showingModels) {
             ModelsSheet().environmentObject(updater).presentationDetents([.medium, .large])
@@ -68,17 +62,23 @@ struct MineScreen: View {
 
     private var pages: some View {
         ZStack {
-            if inSettings {
-                settingsPage.transition(.move(edge: .trailing))
-            } else {
-                minePage.transition(.move(edge: .leading))
+            // Stays under the other pages, so coming back finds it where it was scrolled to.
+            minePage.accessibilityHidden(page != nil)
+            switch page {
+            case .settings:
+                settingsPage.background(Quiet.mist.ignoresSafeArea()).transition(.move(edge: .trailing))
+            case .published:
+                PublishedPage(isOutdated: isOutdated, open: open, withdraw: { withdrawing = $0 }) { show(nil) }
+                    .transition(.move(edge: .trailing))
+            case nil:
+                EmptyView()
             }
         }
         .background(Quiet.mist.ignoresSafeArea())
         .task(id: store.latest?.id) { await loadCardPicture() }
         // 导航 on a kept postcard: the way is drawn on the map under this page.
         .onChange(of: map.navigateTo) { _, target in if target != nil { close() } }
-        .modifier(SwipeBack(active: inSettings) { show(settings: false) })
+        .modifier(SwipeBack(active: page != nil) { show(nil) })
         .overlay {
             if let updating {
                 PublishPrompt(draft: updating, layout: updating.card.layout) { outcome in
@@ -90,17 +90,18 @@ struct MineScreen: View {
         }
         // Not swiped away in the middle of an upload.
         .interactiveDismissDisabled(updating != nil)
-        .overlay(alignment: .bottom) {
-            if let toast { QuietToast(text: toast).padding(.bottom, 40).transition(.fade) }
-        }
         .sheet(item: $shared) { file in
             ShareSheet(items: [file.url]) { _ in shared = nil }.presentationDetents([.medium, .large])
         }
         .overlay {
             if let opened {
-                MapPostcardPopup(request: opened) { withAnimation(Motion.settle) { self.opened = nil } }
+                MapPostcardPopup(request: opened, own: ownActions) { withAnimation(Motion.settle) { self.opened = nil } }
                     .transition(.opacity)
             }
+        }
+        // Over the popup too: taking one of several postcards off leaves it open on the next.
+        .overlay(alignment: .bottom) {
+            if let toast { QuietToast(text: toast).padding(.bottom, 40).transition(.fade) }
         }
     }
 
@@ -112,9 +113,9 @@ struct MineScreen: View {
     /// Everything about the traveller goes, on the map and here; the postcards in the album stay.
     private func deleteCard() {
         guard let traveller = travellers.traveller else { return }
-        deletingCard = true
+        working = true
         Task {
-            defer { deletingCard = false }
+            defer { working = false }
             do {
                 try await map.forget(traveller)
                 close()
@@ -131,9 +132,9 @@ struct MineScreen: View {
                 Text("我的").font(Quiet.title(28)).foregroundStyle(Quiet.ink).padding(.top, 6)
                 ownCard.padding(.top, 18)
                 stats.padding(.top, 16)
-                section("我放上去的", eyebrow: "On the map") { publishedList }
+                section("我分享到地图的", eyebrow: "Shared", all: map.published.count) { publishedRow }
                 section("我收藏的", eyebrow: "Kept") { keptGrid }
-                row("gearshape", "设置与帮助") { show(settings: true) }
+                row("gearshape", "设置与帮助") { show(.settings) }
                     .quietCard(radius: 18)
                     .accessibilityIdentifier("settings")
                     .padding(.top, 26)
@@ -201,7 +202,7 @@ struct MineScreen: View {
                         Divider().padding(.leading, 58)
                     }
                     row("person.crop.circle.badge.minus", "删除旅人证", tint: Quiet.postmark) { confirmingDeleteCard = true }
-                        .disabled(deletingCard)
+                        .disabled(working)
                         .accessibilityIdentifier("delete-card")
                 }
                 .quietCard(radius: 18)
@@ -215,14 +216,14 @@ struct MineScreen: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             header {
-                WayOut.back("我的") { show(settings: false) }.accessibilityIdentifier("settings-close")
+                WayOut.back("我的") { show(nil) }.accessibilityIdentifier("settings-close")
                 Spacer(minLength: 8)
             }
         }
     }
 
-    private func show(settings: Bool) {
-        withAnimation(Motion.settle) { inSettings = settings }
+    private func show(_ page: Page?) {
+        withAnimation(Motion.settle) { self.page = page }
     }
 
     private func header<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -295,106 +296,117 @@ struct MineScreen: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func section<Content: View>(_ title: LocalizedStringKey, eyebrow: String,
+    /// `all` is how many there are behind the section's own page; with none, there is no way to it.
+    private func section<Content: View>(_ title: LocalizedStringKey, eyebrow: String, all: Int = 0,
                                         @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(title).font(Quiet.body(16, weight: .medium)).foregroundStyle(Quiet.ink).lineLimit(1)
+                Text(title).font(Quiet.body(16, weight: .medium)).foregroundStyle(Quiet.ink).lineLimit(1).minimumScaleFactor(0.8)
+                    .layoutPriority(1)
                 Eyebrow(text: eyebrow)
+                if all > 0 {
+                    Spacer(minLength: 4)
+                    Button { show(.published) } label: {
+                        HStack(spacing: 5) {
+                            Text("\(all) 张").font(Quiet.body(14))
+                            Image(systemName: "chevron.right").font(.system(size: 11, weight: .regular))
+                        }
+                        .foregroundStyle(Quiet.dusk)
+                        .lineLimit(1).fixedSize()
+                        .padding(.leading, 12)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableStyle())
+                    .layoutPriority(2)
+                    .accessibilityIdentifier("published-all")
+                }
             }
             content()
         }
-        .padding(.top, 26)
+        .padding(.top, all > 0 ? 14 : 26)
     }
 
-    @ViewBuilder private var publishedList: some View {
+    /// The newest ones, side by side; the page behind the number beside the title has all of them.
+    @ViewBuilder private var publishedRow: some View {
         if map.published.isEmpty {
             HStack(spacing: 12) {
                 QuietGlyph(systemImage: "map", size: 15, plate: 34, tint: Quiet.faint)
-                Text("还没有放上去的明信片").font(Quiet.body(14)).foregroundStyle(Quiet.secondary).lineLimit(1)
+                Text("还没有分享到地图的明信片").font(Quiet.body(14)).foregroundStyle(Quiet.secondary).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
             }
             .padding(16)
             .quietCard(radius: 18)
         } else {
-            VStack(spacing: 0) {
-                ForEach(map.published) { entry in
-                    publishedRow(entry)
-                    if entry != map.published.last { Divider().padding(.horizontal, 12) }
-                }
-            }
-            .quietCard(radius: 18)
-        }
-    }
-
-    /// One quiet line for each postcard: the picture opens it, and what can be done with it stands beside it.
-    private func publishedRow(_ entry: SharedMapModel.PublishedEntry) -> some View {
-        let card = store.cards.first { $0.id == entry.cardID }
-        let removed = entry.shared.removed == true
-        return HStack(spacing: 4) {
-            Button {
-                opened = MapHomeScreen.PopupRequest(postcards: [entry.shared], start: entry.shared.id, mine: true)
-            } label: {
-                HStack(spacing: 12) {
-                    PinThumbnail(image: images.image(for: entry.shared, size: .pin) ?? card.flatMap { images.image(for: $0, store: store) })
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: entry.shared.place.isEmpty ? String(localized: "街角") : entry.shared.place)
-                            .font(Typeface.kai(15.5)).foregroundStyle(Quiet.ink).lineLimit(1).minimumScaleFactor(0.7)
-                        if removed {
-                            Text("被举报，已撤下").font(Quiet.body(11.5)).foregroundStyle(Quiet.postmark).lineLimit(1).minimumScaleFactor(0.7)
-                        } else {
-                            Text(verbatim: PostcardFormat.dotted(entry.shared.taken)).font(Quiet.body(11.5).monospacedDigit())
-                                .foregroundStyle(Quiet.secondary).lineLimit(1)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(PublishedMonth.newestFirst(map.published).prefix(10)) { entry in
+                        Button { open(entry) } label: {
+                            PublishedTile(entry: entry, outdated: isOutdated(entry)).frame(width: 158)
                         }
-                    }
-                    Spacer(minLength: 6)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressableStyle(scale: 0.98))
-            .accessibilityIdentifier("published-open")
-            // The card was changed after it went up.
-            if let card, card.location != nil, !removed, map.isOutdated(card) {
-                rowAction("更新", systemImage: "arrow.triangle.2.circlepath", identifier: "published-update") {
-                    Task {
-                        let draft = await model.draft(for: card)
-                        withAnimation(Motion.settle) { updating = draft }
+                        .buttonStyle(PressableStyle(scale: 0.97))
+                        .accessibilityIdentifier("published-card")
                     }
                 }
             }
-            rowAction("分享", systemImage: "square.and.arrow.up", identifier: "published-share") { Task { await share(entry.shared) } }
-            rowAction("撤回", systemImage: "arrow.uturn.backward", identifier: "published-withdraw") { withdrawing = entry }
+            .scrollClipDisabled()
+            .frame(height: 154)
         }
-        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 12)
     }
 
-    private func rowAction(_ title: LocalizedStringKey, systemImage: String, identifier: String,
-                           action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: systemImage).font(.system(size: 16, weight: .light)).frame(height: 20)
-                Text(title).font(Quiet.body(11)).lineLimit(1).minimumScaleFactor(0.65)
-            }
-            .foregroundStyle(Quiet.ink.opacity(0.8))
-            .frame(width: 54)
-            .frame(minHeight: 46)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityIdentifier(identifier)
+    // MARK: The person's postcards on the map
+
+    /// Opened among all the others, newest first: a swipe goes to the next.
+    private func open(_ entry: SharedMapModel.PublishedEntry) {
+        let all = PublishedMonth.newestFirst(map.published).map(\.shared)
+        withAnimation(Motion.settle) { opened = MapHomeScreen.PopupRequest(postcards: all, start: entry.shared.id, mine: true) }
     }
 
-    private func share(_ postcard: SharedPostcard) async {
-        // Read from this phone, or fetched again from the map: a moment either way.
-        for _ in 0 ..< 50 {
-            if let image = images.image(for: postcard) {
-                do { shared = SharedFile(url: try await PostcardExporter.shareFile(image, serial: 0)) } catch { model.report(error) }
-                return
+    /// The card was changed after it went up, and can go up again.
+    private func isOutdated(_ entry: SharedMapModel.PublishedEntry) -> Bool {
+        guard entry.shared.removed != true, let card = store.cards.first(where: { $0.id == entry.cardID }),
+              card.location != nil else { return false }
+        return map.isOutdated(card)
+    }
+
+    private func entry(of postcard: SharedPostcard) -> SharedMapModel.PublishedEntry? {
+        map.published.first { $0.id == postcard.id }
+    }
+
+    /// What the popup offers for the person's own postcards; nothing for the ones they kept.
+    private var ownActions: MapPostcardPopup.OwnActions? {
+        guard opened?.mine == true else { return nil }
+        return MapPostcardPopup.OwnActions(
+            isOutdated: { postcard in entry(of: postcard).map { isOutdated($0) } ?? false },
+            update: { postcard in update(postcard) },
+            withdraw: { postcard in withdrawing = entry(of: postcard).map { [$0] } })
+    }
+
+    private func update(_ postcard: SharedPostcard) {
+        guard let id = entry(of: postcard)?.cardID, let card = store.cards.first(where: { $0.id == id }) else { return }
+        Task {
+            let draft = await model.draft(for: card)
+            withAnimation(Motion.settle) {
+                opened = nil
+                updating = draft
             }
-            if images.isMissing(postcard, size: .full) { break }
-            try? await Task.sleep(for: .milliseconds(100))
         }
-        flash("画面还没下载好，稍等一下")
+    }
+
+    private var withdrawQuestion: Text {
+        let count = withdrawing?.count ?? 1
+        return count > 1 ? Text("从街角地图撤回这 \(count) 张？") : Text("从街角地图撤回这张？")
+    }
+
+    private func withdraw(_ entries: [SharedMapModel.PublishedEntry]) {
+        working = true
+        Task {
+            defer { working = false }
+            do {
+                try await map.withdrawAll(entries)
+                flash("已从街角地图撤回")
+            } catch { model.error = SharedMapError.text(for: error) }
+        }
     }
 
     @ViewBuilder private var keptGrid: some View {
