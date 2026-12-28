@@ -4,13 +4,19 @@ import SwiftUI
 struct PublishedMonth: Identifiable, Equatable {
     /// The first moment of the month.
     let id: Date
+    /// Those shown so far.
     let entries: [SharedMapModel.PublishedEntry]
+    /// How many the month has in all.
+    let count: Int
 
-    static func group(_ entries: [SharedMapModel.PublishedEntry], calendar: Calendar = .current) -> [PublishedMonth] {
-        let months = Dictionary(grouping: entries) { entry in
+    /// The newest `limit` postcards in their months.
+    static func group(_ entries: [SharedMapModel.PublishedEntry], limit: Int = .max, calendar: Calendar = .current) -> [PublishedMonth] {
+        func month(_ entry: SharedMapModel.PublishedEntry) -> Date {
             calendar.dateInterval(of: .month, for: entry.shared.taken)?.start ?? entry.shared.taken
         }
-        return months.keys.sorted(by: >).map { PublishedMonth(id: $0, entries: newestFirst(months[$0] ?? [])) }
+        let counts = Dictionary(grouping: entries, by: month).mapValues(\.count)
+        let shown = Dictionary(grouping: newestFirst(entries).prefix(limit), by: month)
+        return shown.keys.sorted(by: >).map { PublishedMonth(id: $0, entries: shown[$0] ?? [], count: counts[$0] ?? 0) }
     }
 
     static func newestFirst(_ entries: [SharedMapModel.PublishedEntry]) -> [SharedMapModel.PublishedEntry] {
@@ -66,14 +72,17 @@ struct PublishedTile: View {
     }
 }
 
-/// Every postcard this person put on the map, two in a row under their months, however many there are. A tap opens one
-/// (swipe for the next; 分享 and 撤回 are there), and 选择 takes several off the map together.
+/// Every postcard this person put on the map, two in a row under their months, a page at a time: scrolling down
+/// brings the next ones. A tap opens one (swipe for the next; 分享 and 撤回 are there), and 选择 takes several off the map together.
 struct PublishedPage: View {
     @EnvironmentObject private var map: SharedMapModel
     let isOutdated: (SharedMapModel.PublishedEntry) -> Bool
     let open: (SharedMapModel.PublishedEntry) -> Void
     let withdraw: ([SharedMapModel.PublishedEntry]) -> Void
     let close: () -> Void
+    /// How many are shown; more come when the last of them scroll into view.
+    @State private var limit = Self.pageSize
+    private static let pageSize = 20
     @State private var selecting = false
     @State private var selected: Set<String> = []
 
@@ -81,7 +90,9 @@ struct PublishedPage: View {
     private var chosen: [SharedMapModel.PublishedEntry] { map.published.filter { selected.contains($0.id) } }
 
     var body: some View {
-        ScrollView {
+        let months = PublishedMonth.group(map.published, limit: limit)
+        let last = Set(months.flatMap(\.entries).suffix(4).map(\.id))
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("我分享到地图的").font(Quiet.title(28)).foregroundStyle(Quiet.ink)
                     .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 6)
@@ -89,15 +100,20 @@ struct PublishedPage: View {
                     .padding(.top, 6)
                     .accessibilityIdentifier("published-count")
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible())], alignment: .leading, spacing: 22) {
-                    ForEach(PublishedMonth.group(map.published)) { month in
+                    ForEach(months) { month in
                         Section {
-                            ForEach(month.entries) { tile($0) }
+                            ForEach(month.entries) { entry in
+                                tile(entry).onAppear { if last.contains(entry.id) { showMore() } }
+                            }
                         } header: {
                             header(month)
                         }
                     }
                 }
                 .padding(.top, 20)
+                if limit < map.published.count {
+                    ProgressView().tint(Quiet.faint).frame(maxWidth: .infinity).padding(.top, 24)
+                }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 40)
@@ -133,11 +149,16 @@ struct PublishedPage: View {
         }
     }
 
+    private func showMore() {
+        guard limit < map.published.count else { return }
+        limit += Self.pageSize
+    }
+
     private func header(_ month: PublishedMonth) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(month.id, format: .dateTime.year().month()).font(Quiet.body(15, weight: .medium)).foregroundStyle(Quiet.ink)
             Spacer()
-            Text("\(month.entries.count) 张").font(Quiet.body(12)).foregroundStyle(Quiet.secondary)
+            Text("\(month.count) 张").font(Quiet.body(12)).foregroundStyle(Quiet.secondary)
         }
         .lineLimit(1)
         .accessibilityElement(children: .combine)

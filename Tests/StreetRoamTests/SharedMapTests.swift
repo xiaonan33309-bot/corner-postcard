@@ -235,6 +235,12 @@ final class SharedMapTests: XCTestCase {
         let months = PublishedMonth.group(map.published, calendar: calendar)
         XCTAssertEqual(months.map(\.entries.count), [2, 1, 1])
         XCTAssertEqual(months.flatMap(\.entries).map { calendar.component(.day, from: $0.shared.taken) }, [27, 25, 30, 31])
+        // A page of them: the newest, and the month still says how many it has in all.
+        let page = PublishedMonth.group(map.published, limit: 1, calendar: calendar)
+        XCTAssertEqual(page.map(\.entries.count), [1])
+        XCTAssertEqual(page.map(\.count), [2])
+        XCTAssertEqual(page[0].entries[0], months[0].entries[0])
+        XCTAssertEqual(PublishedMonth.group(map.published, limit: 20, calendar: calendar), months)
         try await map.withdrawAll(months[0].entries)
         XCTAssertEqual(Set(map.published.map(\.id)), Set(months.dropFirst().flatMap(\.entries).map(\.id)))
         XCTAssertEqual(service.own.count, 2)

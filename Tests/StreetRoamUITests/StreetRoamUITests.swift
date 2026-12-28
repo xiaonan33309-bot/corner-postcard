@@ -714,6 +714,13 @@ final class StreetRoamUITests: XCTestCase {
         let fewer = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "118 张"), object: count)
         XCTAssertEqual(XCTWaiter().wait(for: [fewer], timeout: 10), .completed)
         XCTAssertTrue(withdraw.waitForNonExistence(timeout: 5), "choosing is over")
+        // Scrolling down brings the next pages, to the very last postcard (more than a year back).
+        let first = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: Date(timeIntervalSinceNow: -119 * 4 * 86_400))
+        let oldest = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(first.year!)年\(first.month!)月")).firstMatch
+        XCTAssertFalse(oldest.exists)
+        for _ in 0..<40 where !(oldest.exists && oldest.isHittable) { app.swipeUp(velocity: .fast) }
+        XCTAssertTrue(oldest.exists, "every postcard can be reached")
+        keepScreenshot(app, named: "published-page-end-ui.png")
         // Back to 我的, where it was.
         app.buttons["published-close"].tap()
         XCTAssertTrue(app.buttons["mine-close"].waitForExistence(timeout: 5))
