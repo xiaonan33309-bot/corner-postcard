@@ -123,7 +123,7 @@ final class PostcardStore: ObservableObject {
 
     /// Saves a new check-in whose picture was already encoded with `encoded(_:)`.
     @discardableResult
-    func add(art: CGImage, encoded data: Data?, original: Data? = nil, date: Date = Date(),
+    func add(art: CGImage, encoded data: Data?, original: Data? = nil, look: ToneLook? = nil, date: Date = Date(),
              layout: PostcardLayout = .scenic, location: GeoPoint? = nil) throws -> Postcard {
         let name = UUID().uuidString
         let file = name + ".jpg"
@@ -142,6 +142,7 @@ final class PostcardStore: ObservableObject {
                 card.photoFile = photoFile
             }
         }
+        card.look = look
         card.location = location
         lastSerial = card.serial
         images.setObject(image, forKey: file as NSString)
@@ -229,6 +230,13 @@ final class PostcardStore: ObservableObject {
         guard let photoFile = card.photoFile else { return nil }
         let url = directory.appendingPathComponent(photoFile)
         return await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
+    }
+
+    /// What 存调色照片 saves: the whole camera photo at full size, in the colours the drawing screen showed.
+    func tonedPhoto(for card: Postcard) async -> Data? {
+        guard let original = await originalPhoto(for: card) else { return nil }
+        let look = card.look ?? .none
+        return await Task.detached(priority: .userInitiated) { ToneRenderer.developed(original, look: look) }.value
     }
 
     /// The full picture, for the open postcard. A few recent ones stay cached.
