@@ -219,6 +219,33 @@ final class SharedMapTests: XCTestCase {
         XCTAssertTrue(service.own.isEmpty)
     }
 
+    @MainActor
+    func testPublishedPostcardsComeInMonthsAndSeveralCanBeWithdrawn() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let days = [(2026, 11, 30), (2026, 12, 25), (2025, 12, 31), (2026, 12, 27)]
+        let service = FakeService()
+        service.own = days.map { year, month, day in
+            var postcard = shared(UUID().uuidString, 35, 135)
+            postcard.taken = calendar.date(from: DateComponents(year: year, month: month, day: day))!
+            return postcard
+        }
+        let map = mapModel(service)
+        await map.recoverPublished()
+        let months = PublishedMonth.group(map.published, calendar: calendar)
+        XCTAssertEqual(months.map(\.entries.count), [2, 1, 1])
+        XCTAssertEqual(months.flatMap(\.entries).map { calendar.component(.day, from: $0.shared.taken) }, [27, 25, 30, 31])
+        // A page of them: the newest, and the month still says how many it has in all.
+        let page = PublishedMonth.group(map.published, limit: 1, calendar: calendar)
+        XCTAssertEqual(page.map(\.entries.count), [1])
+        XCTAssertEqual(page.map(\.count), [2])
+        XCTAssertEqual(page[0].entries[0], months[0].entries[0])
+        XCTAssertEqual(PublishedMonth.group(map.published, limit: 20, calendar: calendar), months)
+        try await map.withdrawAll(months[0].entries)
+        XCTAssertEqual(Set(map.published.map(\.id)), Set(months.dropFirst().flatMap(\.entries).map(\.id)))
+        XCTAssertEqual(service.own.count, 2)
+    }
+
     func testSupportPagesFollowTheAppLanguage() {
         XCTAssertEqual(SupportSite.page("privacy/", language: "zh-Hans").absoluteString,
                        "https://xiaonan33309-bot.github.io/streetroam-support/zh-hans/privacy/")

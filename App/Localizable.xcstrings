@@ -17812,12 +17812,12 @@
         }
       }
     },
-    "我放上去的": {
+    "我分享到地图的": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meine Karten"
+            "value": "Meine geteilten Karten"
           }
         },
         "en": {
@@ -17829,55 +17829,195 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mis postales"
+            "value": "Mis postales en el mapa"
           }
         },
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mis postales"
+            "value": "Mis postales en el mapa"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mes cartes"
+            "value": "Mes cartes publiées"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le mie"
+            "value": "Le mie sulla mappa"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "載せたもの"
+            "value": "マップに載せたもの"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "내가 올린 엽서"
+            "value": "지도에 올린 엽서"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meus cartões"
+            "value": "Meus postais no mapa"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os meus postais"
+            "value": "Os meus postais no mapa"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "我放上去的"
+            "value": "我分享到地圖的"
+          }
+        }
+      }
+    },
+    "地图上还是旧版": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alte Version auf der Karte"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Older version on map"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versión anterior en el mapa"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versión anterior en el mapa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancienne version en ligne"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vecchia versione online"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マップは変更前のまま"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지도에는 이전 버전"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versão antiga no mapa"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versão antiga no mapa"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地圖上還是舊版"
+          }
+        }
+      }
+    },
+    "从街角地图撤回这 %lld 张？": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese %lld Postkarten von der Karte nehmen?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take these %lld off the Corner Map?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Retirar estas %lld postales del mapa?"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Retirar estas %lld postales del mapa?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer ces %lld cartes postales de la carte ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Togliere queste %lld cartoline dalla mappa?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この %lld 枚を街角マップから取り下げますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 엽서 %lld장을 골목 지도에서 내릴까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirar estes %lld postais do mapa?"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirar estes %lld postais do mapa?"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從街角地圖撤回這 %lld 張？"
           }
         }
       }
@@ -18022,7 +18162,7 @@
         }
       }
     },
-    "还没有放上去的明信片": {
+    "还没有分享到地图的明信片": {
       "localizations": {
         "de": {
           "stringUnit": {
@@ -18087,7 +18227,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "還沒有放上去的明信片"
+            "value": "還沒有分享到地圖的明信片"
           }
         }
       }
