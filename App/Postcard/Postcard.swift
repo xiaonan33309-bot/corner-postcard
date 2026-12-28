@@ -66,6 +66,8 @@ struct Postcard: Codable, Identifiable, Hashable {
     /// File name of the original camera photo, as the camera saved it (full size, before AI 构图's window), for
     /// "存原图". Nil for imported photos, which are already in the library, and for cards made before it was kept.
     var photoFile: String?
+    /// AI 构图's contrast and colour when the photo was taken; 存原图 gives them to the camera's photo. Nil: none.
+    var look: ToneLook?
     /// Where the photo was taken, when location was allowed (or the imported photo carried it).
     var location: GeoPoint?
     /// Who wrote `place`. Cards saved before 2.1 have none: treat them as written by hand.

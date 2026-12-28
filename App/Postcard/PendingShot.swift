@@ -8,6 +8,8 @@ struct PendingShot: Codable, Identifiable, Equatable {
     var id = UUID()
     var created: Date
     var location: GeoPoint?
+    /// AI 构图's contrast and colour, already in the photo that is drawn but not in the camera's own file.
+    var look: ToneLook?
 }
 
 /// The folder of photos waiting to be drawn, inside the postcards' own folder.
@@ -49,8 +51,12 @@ struct PendingShots: Sendable {
 
     func original(of shot: PendingShot) -> Data? { try? Data(contentsOf: file(shot.id, "original")) }
 
-    /// What 存原图 puts in the photo library: the camera's own file, or the photo itself for imported ones.
-    func best(of shot: PendingShot) -> Data? { original(of: shot) ?? (try? Data(contentsOf: file(shot.id, "photo.jpg"))) }
+    /// What 存原图 puts in the photo library: the camera's own file in the colours on screen, or the photo itself for
+    /// imported ones.
+    func best(of shot: PendingShot) -> Data? {
+        if let original = original(of: shot) { return ToneRenderer.developed(original, look: shot.look ?? .none) ?? original }
+        return try? Data(contentsOf: file(shot.id, "photo.jpg"))
+    }
 
     func remove(_ shot: PendingShot) { try? FileManager.default.removeItem(at: folder(shot.id)) }
 }

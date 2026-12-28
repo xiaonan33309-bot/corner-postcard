@@ -282,7 +282,7 @@ struct AlbumViewer: View {
         working = true
         defer { working = false }
         do {
-            guard let data = await store.originalPhoto(for: card) else { throw PhotoSaver.SaveError.failed }
+            guard let data = await store.photoToSave(for: card) else { throw PhotoSaver.SaveError.failed }
             try await PhotoSaver.save(data: data)
             show("原图已存到相册")
         } catch {

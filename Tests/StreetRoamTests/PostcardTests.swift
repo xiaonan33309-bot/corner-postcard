@@ -113,6 +113,54 @@ final class PostcardTests: XCTestCase {
         XCTAssertThrowsError(try PhotoSaver.temporaryFile(for: Data("not a photo".utf8)))
     }
 
+    /// 存原图 saves the whole photo in the colours the drawing screen showed: same size, turn and date, AI 构图's look on it.
+    func testSavedPhotoHasTheLookOfTheDrawingScreen() async throws {
+        let taken = "2026:12:24 09:30:00"
+        let bytes = NSMutableData()
+        let target = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(target, try street(), [
+            kCGImagePropertyOrientation: 6, kCGImageDestinationLossyCompressionQuality: 1,
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: taken]
+        ] as [CFString: Any] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(target))
+        let original = bytes as Data
+        let look = ToneLook(contrast: 0.2, vibrance: 0.4)
+        let store = PostcardStore(directory: folder)
+        let art = try street()
+        try store.add(art: art, encoded: PostcardStore.encoded(art), original: original, look: look)
+        let card = try XCTUnwrap(PostcardStore(directory: folder).cards.first)
+        XCTAssertEqual(card.look, look, "kept across launches")
+
+        let savedData = await store.photoToSave(for: card)
+        let saved = try XCTUnwrap(savedData)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(saved as CFData, nil))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(properties[kCGImagePropertyOrientation] as? Int, 6)
+        XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 400)
+        let exif = try XCTUnwrap(properties[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        XCTAssertEqual(exif[kCGImagePropertyExifDateTimeOriginal] as? String, taken)
+
+        // The drawing gets this very picture: the look on the upright photo.
+        let shown = try XCTUnwrap(ToneRenderer.apply(look, to: PhotoInput.uprightImage(from: original)))
+        let kept = try PhotoInput.uprightImage(from: saved)
+        let plain = try PhotoInput.uprightImage(from: original)
+        XCTAssertLessThan(try difference(kept, shown), 3)
+        XCTAssertGreaterThan(try difference(kept, plain), 4)
+    }
+
+    /// Mean difference per colour value, 0 to 255.
+    private func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
+        func pixels(_ image: CGImage) throws -> [UInt8] {
+            let context = try XCTUnwrap(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 256,
+                                                  space: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 64, height: 64))
+            return Array(UnsafeRawBufferPointer(start: try XCTUnwrap(context.data), count: 64 * 64 * 4))
+        }
+        let (one, two) = (try pixels(a), try pixels(b))
+        return zip(one, two).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(one.count)
+    }
+
     /// The camera's original photo is kept with its card, byte for byte, and follows it through delete and undo.
     @MainActor
     func testOriginalPhotoIsKeptWithTheCard() async throws {

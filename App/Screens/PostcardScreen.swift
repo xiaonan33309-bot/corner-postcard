@@ -376,7 +376,7 @@ struct PostcardScreen: View {
         saving = true
         defer { saving = false }
         do {
-            guard let data = await store.originalPhoto(for: draft.card) else { throw PhotoSaver.SaveError.failed }
+            guard let data = await store.photoToSave(for: draft.card) else { throw PhotoSaver.SaveError.failed }
             try await PhotoSaver.save(data: data)
             show("原图已存到相册")
         } catch {
@@ -396,7 +396,7 @@ struct PostcardScreen: View {
     }
 }
 
-/// 保存: the finished postcard, the picture alone, or the camera's untouched photo.
+/// 保存: the finished postcard, the picture alone, or the camera's whole photo.
 struct SaveMenu<Label: View>: View {
     let hasOriginal: Bool
     let postcard: () -> Void
