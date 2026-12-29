@@ -779,7 +779,8 @@ final class StreetRoamUITests: XCTestCase {
             sleep(6)
             XCTAssertEqual(dimension.value as? String, "3D")
             keepScreenshot(app, named: "map-3d-\(name)-near-ui.png")
-            for _ in 0 ..< 8 where dimension.value as? String != "2D" { zoom(0.4) }
+            // Pinching in from the edges moves the map less than pinching out does: allow more of them.
+            for _ in 0 ..< 16 where dimension.value as? String != "2D" { zoom(0.4) }
             XCTAssertEqual(dimension.value as? String, "2D", "further away it lies flat again")
             sleep(2)
             keepScreenshot(app, named: "map-3d-\(name)-flat-ui.png")
