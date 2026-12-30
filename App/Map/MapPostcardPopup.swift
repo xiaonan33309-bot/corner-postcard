@@ -6,6 +6,13 @@ import UIKit
 /// Swipe for the other postcards of this corner. 举报 reports or blocks.
 struct MapPostcardPopup: View {
     let request: MapHomeScreen.PopupRequest
+    /// Taking the person's own postcard off the map, or putting its changed version up. Only from 我的.
+    struct OwnActions {
+        let isOutdated: (SharedPostcard) -> Bool
+        let update: (SharedPostcard) -> Void
+        let withdraw: (SharedPostcard) -> Void
+    }
+    var own: OwnActions?
     let close: () -> Void
     @EnvironmentObject private var map: SharedMapModel
     @EnvironmentObject private var images: MapImages
@@ -15,10 +22,13 @@ struct MapPostcardPopup: View {
     @State private var enlarged: Enlarged?
     @State private var toast: LocalizedStringKey?
 
-    /// Reported or blocked ones leave the popup at once. Nothing else does: a postcard whose bookmark is taken off
-    /// stays until the popup closes.
+    /// Reported or blocked ones, and own ones taken off the map, leave the popup at once. Nothing else does:
+    /// a postcard whose bookmark is taken off stays until the popup closes.
     private var postcards: [SharedPostcard] {
-        if request.mine { return request.postcards }
+        if request.mine {
+            let up = Set(map.published.map(\.id))
+            return request.postcards.filter { up.contains($0.id) }
+        }
         let blocked = Set(map.blocked.map(\.code))
         return request.postcards.filter { !blocked.contains($0.code) && !map.reported.contains($0.id) }
     }
@@ -60,11 +70,14 @@ struct MapPostcardPopup: View {
             }
         }
         .onAppear { current = request.start }
-        .onChange(of: postcards.count) { _, count in
+        .onChange(of: postcards.map(\.id)) { old, live in
             // While the report sheet is up, its answer closes the popup, after the thank-you has been seen.
-            if count == 0 {
+            if live.isEmpty {
                 if reporting == nil { close() }
-            } else if !postcards.contains(where: { $0.id == current }) { current = postcards[0].id }
+            } else if !live.contains(current) {
+                // The next one takes its place.
+                current = live[min(old.firstIndex(of: current) ?? 0, live.count - 1)]
+            }
         }
         .sheet(item: $reporting) { postcard in
             ReportSheet(postcard: postcard) { done in
@@ -177,6 +190,16 @@ struct MapPostcardPopup: View {
                 }
                 .accessibilityIdentifier("popup-navigate")
             }
+            if let own {
+                HStack(spacing: 10) {
+                    GhostButton(title: "撤回", systemImage: "arrow.uturn.backward", tall: true) { own.withdraw(postcard) }
+                        .accessibilityIdentifier("published-withdraw")
+                    if own.isOutdated(postcard) {
+                        DuskButton(title: "更新地图", systemImage: "arrow.triangle.2.circlepath") { own.update(postcard) }
+                            .accessibilityIdentifier("published-update")
+                    }
+                }
+            }
         }
         .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 14)
         .background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -222,8 +245,9 @@ struct MapPostcardPopup: View {
 
     private var dots: some View {
         HStack(spacing: 6) {
-            if postcards.count > 1 {
-                ForEach(Array(postcards.prefix(9).enumerated()), id: \.element.id) { offset, postcard in
+            // More than fit in a row of dots: the number beside the place says where one is.
+            if (2 ... 9).contains(postcards.count) {
+                ForEach(postcards) { postcard in
                     Capsule().fill(.white.opacity(postcard.id == current ? 1 : 0.4))
                         .frame(width: postcard.id == current ? 16 : 6, height: 6)
                 }

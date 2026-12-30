@@ -36,7 +36,7 @@ enum CompositionRecipe: Equatable {
 
 /// A colour and contrast adjustment for the photo: strong enough to see at a glance next to the original (the
 /// change must be felt), still believable.
-struct ToneLook: Equatable {
+struct ToneLook: Codable, Hashable {
     /// -1...1 as CIColorControls takes it, 0 = unchanged.
     var contrast = 0.0
     /// Vibrance: colour that leaves skin and already-strong colours alone.
@@ -160,7 +160,8 @@ enum ShotCoach {
                 goal.x = eyes.x <= 0.5 ? 1.0 / 3.0 : 2.0 / 3.0
             }
             // Eyes on the upper third line, the first place anyone looks; a full-length figure keeps its height.
-            goal.y = framing == .fullBody ? eyes.y : (framing == .closeUp ? 0.36 : 0.32)
+            let wholeFigure = framing == .fullBody && person.threeQuarter == nil
+            goal.y = wholeFigure ? eyes.y : (framing == .closeUp ? 0.36 : 0.32)
             aim(eyes, to: goal)
         }
 

@@ -219,6 +219,33 @@ final class SharedMapTests: XCTestCase {
         XCTAssertTrue(service.own.isEmpty)
     }
 
+    @MainActor
+    func testPublishedPostcardsComeInMonthsAndSeveralCanBeWithdrawn() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let days = [(2026, 11, 30), (2026, 12, 25), (2025, 12, 31), (2026, 12, 27)]
+        let service = FakeService()
+        service.own = days.map { year, month, day in
+            var postcard = shared(UUID().uuidString, 35, 135)
+            postcard.taken = calendar.date(from: DateComponents(year: year, month: month, day: day))!
+            return postcard
+        }
+        let map = mapModel(service)
+        await map.recoverPublished()
+        let months = PublishedMonth.group(map.published, calendar: calendar)
+        XCTAssertEqual(months.map(\.entries.count), [2, 1, 1])
+        XCTAssertEqual(months.flatMap(\.entries).map { calendar.component(.day, from: $0.shared.taken) }, [27, 25, 30, 31])
+        // A page of them: the newest, and the month still says how many it has in all.
+        let page = PublishedMonth.group(map.published, limit: 1, calendar: calendar)
+        XCTAssertEqual(page.map(\.entries.count), [1])
+        XCTAssertEqual(page.map(\.count), [2])
+        XCTAssertEqual(page[0].entries[0], months[0].entries[0])
+        XCTAssertEqual(PublishedMonth.group(map.published, limit: 20, calendar: calendar), months)
+        try await map.withdrawAll(months[0].entries)
+        XCTAssertEqual(Set(map.published.map(\.id)), Set(months.dropFirst().flatMap(\.entries).map(\.id)))
+        XCTAssertEqual(service.own.count, 2)
+    }
+
     func testSupportPagesFollowTheAppLanguage() {
         XCTAssertEqual(SupportSite.page("privacy/", language: "zh-Hans").absoluteString,
                        "https://xiaonan33309-bot.github.io/streetroam-support/zh-hans/privacy/")
@@ -356,6 +383,58 @@ final class SharedMapTests: XCTestCase {
                                      latitudeReach: 0.01, longitudeReach: 0.01).isEmpty)
         XCTAssertTrue(Footsteps.dots(along: [center, center], spacing: 0.001, center: center,
                                      latitudeReach: 0.01, longitudeReach: 0.01).isEmpty)
+    }
+
+    func testOwnCardsAreFramedTheShortWayAroundTheEarth() throws {
+        XCTAssertNil(OwnRange.frame([]))
+        let tokyo = MapPoint(latitude: 35.68, longitude: 139.76), osaka = MapPoint(latitude: 34.69, longitude: 135.50)
+        let sanFrancisco = MapPoint(latitude: 37.79, longitude: -122.41)
+        let honolulu = MapPoint(latitude: 21.31, longitude: -157.86), auckland = MapPoint(latitude: -36.85, longitude: 174.76)
+
+        let one = try XCTUnwrap(OwnRange.frame([tokyo]))
+        XCTAssertEqual(one.center.longitude, 139.76, accuracy: 0.0001)
+        XCTAssertEqual(one.longitudeSpan, 0.02)
+
+        // Over the 180th meridian, on one screen.
+        let pacific = try XCTUnwrap(OwnRange.frame([tokyo, honolulu]))
+        XCTAssertEqual(pacific.center.longitude, 170.95, accuracy: 0.01)
+        XCTAssertEqual(pacific.longitudeSpan, 62.38 * 1.4, accuracy: 0.01)
+        let wrapped = try XCTUnwrap(OwnRange.frame([auckland, honolulu]))
+        XCTAssertEqual(wrapped.center.longitude, -171.55, accuracy: 0.01)
+
+        // Too far apart for one screen: where most of them are, never the empty middle.
+        let most = try XCTUnwrap(OwnRange.frame([tokyo, osaka, sanFrancisco]))
+        XCTAssertEqual(most.center.longitude, 137.63, accuracy: 0.01)
+        XCTAssertEqual(most.longitudeSpan, 4.26 * 1.4, accuracy: 0.01)
+        // As many on both sides: the newest.
+        XCTAssertEqual(try XCTUnwrap(OwnRange.frame([tokyo, sanFrancisco])).center.longitude, -122.41, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(OwnRange.frame([sanFrancisco, tokyo])).center.longitude, 139.76, accuracy: 0.01)
+    }
+
+    func testFootstepsCrossThePacificTheShortWay() {
+        let tokyo = MapPoint(latitude: 35, longitude: 140), osaka = MapPoint(latitude: 34, longitude: 135)
+        let west = MapPoint(latitude: 38, longitude: -120)
+        XCTAssertEqual(Footsteps.lines(along: []), [])
+        XCTAssertEqual(Footsteps.lines(along: [tokyo]), [])
+        XCTAssertEqual(Footsteps.lines(along: [osaka, tokyo]), [[osaka, tokyo]])
+        let lines = Footsteps.lines(along: [osaka, tokyo, west])
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(lines.first?.count, 3)
+        XCTAssertEqual(lines.first?.last?.longitude, 180)
+        XCTAssertEqual(lines.last?.first?.longitude, -180)
+        XCTAssertEqual(lines.first?.last?.latitude ?? 0, 36.2, accuracy: 0.001)
+        XCTAssertEqual(lines.last?.last, west)
+        XCTAssertEqual(Footsteps.lines(along: [west, tokyo]).first?.last?.longitude, -180)
+
+        // The dots close up leave the west coast to the west, on either side of the 180th meridian.
+        let leg = [tokyo, west]
+        for center in [MapPoint(latitude: 36.2, longitude: 180), MapPoint(latitude: 36.2, longitude: -179.999), MapPoint(latitude: 37.985, longitude: -120.5)] {
+            let dots = Footsteps.dots(along: leg, spacing: 0.001, center: center, latitudeReach: 0.01, longitudeReach: 0.01)
+            XCTAssertGreaterThan(dots.count, 5)
+            XCTAssertTrue(dots.allSatisfy { abs(($0.longitude - center.longitude).remainder(dividingBy: 360)) <= 0.0101 })
+        }
+        XCTAssertTrue(Footsteps.dots(along: leg, spacing: 0.001, center: MapPoint(latitude: 36.5, longitude: 10),
+                                     latitudeReach: 5, longitudeReach: 5).isEmpty)
     }
 
     // MARK: Pins

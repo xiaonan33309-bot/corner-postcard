@@ -326,6 +326,7 @@ struct PostcardScreen: View {
                     SaveMenu(hasOriginal: draft.card.photoFile != nil,
                              postcard: { Task { await savePostcard() } },
                              art: { Task { await saveArt() } },
+                             toned: { Task { await saveToned() } },
                              original: { Task { await saveOriginal() } }) {
                         BarLabel(title: "保存", systemImage: "square.and.arrow.down")
                     }
@@ -372,6 +373,18 @@ struct PostcardScreen: View {
         }
     }
 
+    private func saveToned() async {
+        saving = true
+        defer { saving = false }
+        do {
+            guard let data = await store.tonedPhoto(for: draft.card) else { throw PhotoSaver.SaveError.failed }
+            try await PhotoSaver.save(data: data)
+            show("调色照片已存到相册")
+        } catch {
+            model.report(error)
+        }
+    }
+
     private func saveOriginal() async {
         saving = true
         defer { saving = false }
@@ -396,11 +409,13 @@ struct PostcardScreen: View {
     }
 }
 
-/// 保存: the finished postcard, the picture alone, or the camera's untouched photo.
+/// 保存: the finished postcard, the picture alone, the camera's photo in the colours of the drawing screen, or that
+/// photo untouched.
 struct SaveMenu<Label: View>: View {
     let hasOriginal: Bool
     let postcard: () -> Void
     let art: () -> Void
+    let toned: () -> Void
     let original: () -> Void
     @ViewBuilder let label: () -> Label
 
@@ -412,6 +427,8 @@ struct SaveMenu<Label: View>: View {
                 .accessibilityIdentifier("save-art")
             // Imported photos are already in the library.
             if hasOriginal {
+                Button(action: toned) { SwiftUI.Label("存调色照片", systemImage: "camera.filters") }
+                    .accessibilityIdentifier("save-toned")
                 Button(action: original) { SwiftUI.Label("存原图", systemImage: "camera") }
                     .accessibilityIdentifier("save-original")
             }

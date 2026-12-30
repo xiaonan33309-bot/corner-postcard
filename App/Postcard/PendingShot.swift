@@ -8,6 +8,8 @@ struct PendingShot: Codable, Identifiable, Equatable {
     var id = UUID()
     var created: Date
     var location: GeoPoint?
+    /// AI 构图's contrast and colour, already in the photo that is drawn but not in the camera's own file.
+    var look: ToneLook?
 }
 
 /// The folder of photos waiting to be drawn, inside the postcards' own folder.

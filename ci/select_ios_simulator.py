@@ -17,11 +17,11 @@ def major_minor(version):
 
 
 def installed_runtimes(minimum, sdk):
-    # A fresh runner can start CoreSimulator before its runtimes are registered.
+    # A fresh runner can start CoreSimulator before its runtimes are registered, and its first answer can take over a minute.
     for attempt in range(3):
         try:
             inventory = json.loads(subprocess.check_output(
-                ["xcrun", "simctl", "list", "-j"], text=True, timeout=20
+                ["xcrun", "simctl", "list", "-j"], text=True, timeout=120
             ))
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             reason = str(error)
