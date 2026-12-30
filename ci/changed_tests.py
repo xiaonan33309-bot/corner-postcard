@@ -16,7 +16,7 @@ UI_CLASS = "StreetRoamUITests/StreetRoamUITests"
 START = ["testWelcomeIssuesTravellerCardThenOpensTheMap"]
 CAMERA = ["testCameraScreenShowsLabelledControls", "testAICompositionGuidesWithoutAButtonPress"]
 SHOOT = ["testShootChooseLayoutWriteAndComeBack", "testAFailedDrawingCanBeTriedAgain"]
-MINE = ["testKeptPostcardsAreInMine", "testSwipingBetweenPostcardsAndTheButtonsInMine"]
+MINE = ["testKeptPostcardsAreInMine", "testSwipingBetweenPostcardsAndTheButtonsInMine", "testManyPublishedPostcards"]
 TRAVELLER = ["testDeletingTheTravellerCardStartsOver"]
 MAP = ["testOfflineMapSaysSoAndTheAppStillOpens", "testOwnMapShowsCardsOnBothSidesOfThePacific",
        "testTheMapStandsIn3DCloseUpAndLiesFlatFurtherAway", "testTheMapTurnsWithThePhoneAndShowsTheWayToAPostcard"]
