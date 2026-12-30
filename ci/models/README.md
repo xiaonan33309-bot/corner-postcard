@@ -32,6 +32,7 @@ taking an entry out puts the old numbers back. Numbers outside the limits are br
 | `portraitSpread`, `portraitDrop` | animeturbo, animeportrait | Size and height of the square around a face (2.4, 0.25) |
 | `portraitStrength`, `portraitMaxLighter` | animeturbo, animeportrait | How much of the redrawn face shows, and how much lighter it may be (1, 40) |
 | `temperature`, `topP`, `repetitionPenalty` | message | How freely the default message is written (0.8, 0.9, 1.3) |
+| `drafts` | message | Most drafts written per photo before the first usable one is taken; the first clean one wins (6, 1-12) |
 
 Numbers for the preparation (`minimumFreeMB`, `chips` of a large pack that is not installed yet) belong in the pack.
 
