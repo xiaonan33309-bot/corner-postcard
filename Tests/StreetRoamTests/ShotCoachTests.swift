@@ -222,8 +222,9 @@ final class ShotCoachTests: XCTestCase {
         if let key = advice.keyPoint, let target = advice.target {
             XCTAssertEqual(framing.place(key).x, target.x, accuracy: 0.03)
         }
-        // The whole person stays in the picture.
-        XCTAssertTrue(AutoFramer.contains(centre: framing.centre, scale: framing.scale, box: reading.people[0].body))
+        // Half the frame high, so a three-quarter shot: head to knees stays in the picture.
+        let kept = reading.people[0].threeQuarter ?? reading.people[0].body
+        XCTAssertTrue(AutoFramer.contains(centre: framing.centre, scale: framing.scale, box: kept))
     }
 
     func testAutoFramingLevelsATiltedPhone() {
@@ -264,6 +265,29 @@ final class ShotCoachTests: XCTestCase {
         XCTAssertEqual(fixed.x, turned.centre.x, accuracy: 1e-9)
         XCTAssertEqual(fixed.y, turned.centre.y, accuracy: 1e-9)
         XCTAssertEqual(turned.levelled(0).angle, 0)
+    }
+
+    func testSmallSeatedPersonGetsAThreeQuarterShot() {
+        // A man alone at a diner table, head to shoes only half the frame high (a field case, AI 构图 on): before,
+        // full-body framing kept his shoes in and zoomed about 1.1x, so the card looked untouched.
+        let man = person(eyesX: 0.55, top: 0.38, feet: 0.9, gaze: 0.8)
+        let reading = level(SceneReading(people: [man]))
+        XCTAssertNotNil(man.threeQuarter)
+        let advice = coach.advise(reading, intent: .person(.fullBody))
+        let (framing, change) = AutoFramer.framing(for: advice, reading: reading)
+        XCTAssertGreaterThan(framing.zoom, 1.3, "clearly closer")
+        XCTAssertNotNil(change.zoom)
+        // Head to knees stays in; the eyes sit high, not halfway down.
+        XCTAssertTrue(AutoFramer.contains(centre: framing.centre, scale: framing.scale, box: man.threeQuarter!))
+        if let eyes = man.eyes { XCTAssertLessThan(framing.place(eyes).y, 0.45) }
+    }
+
+    func testBigFullFigureStaysWhole() {
+        let tall = person(top: 0.1, feet: 0.92)
+        XCTAssertNil(tall.threeQuarter)
+        let reading = level(SceneReading(people: [tall]))
+        let (framing, _) = AutoFramer.framing(for: coach.advise(reading, intent: .person(.fullBody)), reading: reading)
+        XCTAssertTrue(AutoFramer.contains(centre: framing.centre, scale: framing.scale, box: tall.body) || framing.scale >= 0.99)
     }
 
     func testAutoFramingKeepsEveryoneInAGroup() {

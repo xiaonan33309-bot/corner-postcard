@@ -55,6 +55,18 @@ struct PersonReading: Equatable {
 
     var hips: Double? { Self.mean([joints[.leftHip], joints[.rightHip]]) }
 
+    var knees: Double? { Self.mean([joints[.leftKnee], joints[.rightKnee]]) }
+
+    /// A whole figure that is small in the frame (under 60% of its height, seated at a table or standing far off)
+    /// is better shot from the head to just below the knees, the classic three-quarter shot, than whole and tiny:
+    /// the box to keep, or nil when the person is big enough or the knees are not seen.
+    var threeQuarter: CGRect? {
+        guard framing == .fullBody, Double(body.height) < 0.6, let knees, knees > Double(body.minY) + Double(body.height) * 0.4
+        else { return nil }
+        let bottom = min(Double(body.maxY), knees + Double(body.height) * 0.06)
+        return CGRect(x: body.minX, y: body.minY, width: body.width, height: CGFloat(bottom) - body.minY)
+    }
+
     var framing: PersonFraming {
         if let feet, feet <= 1.0 { return .fullBody }
         if hips != nil || Double(body.height) > 0.45 { return .halfBody }

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: GitHub's Mac to run on; macos-15-intel is another pool, for when macos-15 has none free
+        description: GitHub's Mac for the tests; not an Intel Mac, tests fail there for being slow
         required: false
         type: string
         default: macos-15

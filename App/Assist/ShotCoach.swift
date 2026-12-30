@@ -160,7 +160,8 @@ enum ShotCoach {
                 goal.x = eyes.x <= 0.5 ? 1.0 / 3.0 : 2.0 / 3.0
             }
             // Eyes on the upper third line, the first place anyone looks; a full-length figure keeps its height.
-            goal.y = framing == .fullBody ? eyes.y : (framing == .closeUp ? 0.36 : 0.32)
+            let wholeFigure = framing == .fullBody && person.threeQuarter == nil
+            goal.y = wholeFigure ? eyes.y : (framing == .closeUp ? 0.36 : 0.32)
             aim(eyes, to: goal)
         }
 
