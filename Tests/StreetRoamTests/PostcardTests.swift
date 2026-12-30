@@ -856,6 +856,14 @@ final class PostcardTests: XCTestCase {
         XCTAssertEqual(model.store.cards.count, 1)
     }
 
+    func testCleanDraftsHaveNoWornPhraseInventedActionOrRepeat() {
+        XCTAssertTrue(MessageSampler.isClean("花开得正盛，颜色浓得像要滴下来。春天走得慢，你那里也慢些。"))
+        XCTAssertFalse(MessageSampler.isClean("花开得正盛，颜色浓得像要滴下来。我站在这里，想起你总爱看花。"))
+        XCTAssertFalse(MessageSampler.isClean("绿茎斜伸，像刚栽好的样子。我摸了摸它们，它不动。"))
+        XCTAssertFalse(MessageSampler.isClean("风很轻，吹过河面。风很轻，我也很轻。"))
+        XCTAssertTrue(MessageSampler.isClean("一盏，一盏，路灯亮了。街上的人走得很慢。"), "a word may be said twice")
+    }
+
     func testMessageModelLanguages() {
         XCTAssertEqual(MessageWriter.chineseScript("zh-Hans"), .simplified)
         XCTAssertEqual(MessageWriter.chineseScript("zh-Hant"), .traditional)
