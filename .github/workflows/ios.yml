@@ -1,10 +1,15 @@
 name: iOS build and tests
 # The release workflows look for "all": ci/tested_run.py.
-run-name: "iOS build and tests: ${{ (inputs.language_screens || inputs.model_memory || inputs.model_install || inputs.only) && 'part' || 'all' }}"
+run-name: "iOS build and tests: ${{ (inputs.language_screens || inputs.model_memory || inputs.model_install || inputs.only || (inputs.tests == 'changed' && github.ref != 'refs/heads/main')) && 'part' || 'all' }}"
 
 on:
   workflow_dispatch:
     inputs:
+      tests:
+        description: The tests for what the branch changed, or all of them (before a merge; main always runs all)
+        type: choice
+        options: [changed, all]
+        default: changed
       language_screens:
         description: Only walk the main screens in every app language and print previews into the log
         type: boolean
@@ -18,8 +23,9 @@ on:
         type: boolean
         default: false
       runner:
-        description: GitHub's Mac to run on; macos-15-intel is another pool, for when macos-15 has none free (xcode-27 has macOS 27, whose Core ML is that of iOS 27)
-        type: string
+        description: GitHub's Mac to run on (xcode-27 has macOS 27, whose Core ML is that of iOS 27). No Intel Mac, tests fail there for being slow
+        type: choice
+        options: [macos-15, macos-latest, macos-26, xcode-27]
         default: macos-15
       only:
         description: Only run these tests (separated by spaces), for example StreetRoamTests/ModelPackTests (to try a fix of a failed test)
@@ -46,6 +52,12 @@ on:
 
 permissions:
   contents: read
+
+# One Mac at a time for each branch: a second run waits here, without asking GitHub for another Mac.
+# A release keeps out of it, so that a test run can't push it from the queue.
+concurrency:
+  group: ${{ inputs.signed_archive_follows && format('release-tests-{0}', github.run_id) || format('tests-{0}', github.ref) }}
+  cancel-in-progress: false
 
 jobs:
   model-memory:
@@ -97,6 +109,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - id: changed
+        name: Pick the tests for the changed files
+        if: inputs.tests == 'changed' && !inputs.only && !inputs.language_screens && github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/changed_tests.py
       - name: Check that every text is translated
         run: python3 ci/localize_strings.py --check
       - name: Show Xcode and SDK versions
@@ -104,7 +122,7 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks
       - name: Build Release for iPhone
-        if: ${{ !inputs.signed_archive_follows && !inputs.only }}
+        if: ${{ !inputs.signed_archive_follows && !inputs.only && steps.changed.outcome == 'skipped' }}
         run: |
           set -o pipefail
           xcodebuild -project StreetRoam.xcodeproj -scheme StreetRoam \
@@ -118,7 +136,7 @@ jobs:
           INTERNAL_TESTFLIGHT: ${{ inputs.signed_archive_follows || false }}
           STORE_MEDIA: ${{ inputs.store_media || false }}
           LANGUAGE_SCREENS: ${{ inputs.language_screens || false }}
-          ONLY: ${{ inputs.only }}
+          ONLY: ${{ inputs.only || steps.changed.outputs.tests }}
           PRIVATE_LOG: ${{ github.event.repository.private }}
         run: |
           set -o pipefail
