@@ -649,16 +649,82 @@ final class StreetRoamUITests: XCTestCase {
         app.buttons["album-close"].tap()
 
         app.buttons["mine"].tap()
-        let withdraw = app.buttons["published-withdraw"]
         XCTAssertTrue(app.buttons["mine-close"].waitForExistence(timeout: 5))
-        for _ in 0..<6 where !(withdraw.exists && withdraw.isHittable) { app.swipeUp() }
-        XCTAssertTrue(app.buttons["published-share"].exists)
+        let published = app.buttons["published-card"].firstMatch
+        for _ in 0..<6 where !(published.exists && published.isHittable) { app.swipeUp() }
         sleep(1)
         keepScreenshot(app, named: "mine-published-ui.png")
+        published.tap()
+        let withdraw = app.buttons["published-withdraw"].firstMatch
+        XCTAssertTrue(withdraw.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["popup-share"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["published-update"].exists, "it has not been changed")
+        sleep(1)
+        keepScreenshot(app, named: "published-popup-ui.png")
         withdraw.tap()
         XCTAssertTrue(app.buttons["withdraw-confirm"].waitForExistence(timeout: 5), "taking it off asks first")
         app.buttons["withdraw-confirm"].firstMatch.tap()
-        XCTAssertTrue(withdraw.waitForNonExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["popup-close"].waitForNonExistence(timeout: 20), "nothing left to look at")
+        XCTAssertTrue(published.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["published-all"].exists)
+    }
+
+    /// A long list of postcards on the map: a short row in 我的, a page of all of them, and several taken off together.
+    @MainActor
+    func testManyPublishedPostcards() throws {
+        let app = launch("-map-test-published", "120")
+        passWelcome(app)
+        XCTAssertTrue(app.buttons["mine"].waitForExistence(timeout: 15))
+        app.buttons["mine"].tap()
+        XCTAssertTrue(app.buttons["mine-close"].waitForExistence(timeout: 5))
+        // The settings stay close however many there are.
+        let all = app.buttons["published-all"], settings = app.buttons["settings"]
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
+        for _ in 0..<2 where !settings.isHittable { app.swipeUp() }
+        XCTAssertTrue(settings.isHittable, "two swipes reach the end of the page")
+        sleep(1)
+        keepScreenshot(app, named: "mine-many-ui.png")
+        XCTAssertTrue(all.isHittable)
+        all.tap()
+        let count = app.staticTexts["published-count"]
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        XCTAssertEqual(count.label, "120 张")
+        sleep(1)
+        keepScreenshot(app, named: "published-page-ui.png")
+        // One opens among the others, and closes back to the page.
+        app.buttons["published-card"].firstMatch.tap()
+        let position = app.staticTexts["popup-position"]
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        XCTAssertEqual(position.label, "1/120")
+        app.buttons["popup-close"].tap()
+        XCTAssertTrue(position.waitForNonExistence(timeout: 5))
+        // Two chosen, asked about, gone.
+        app.buttons["published-select"].tap()
+        let withdraw = app.buttons["published-withdraw-chosen"]
+        XCTAssertTrue(withdraw.waitForExistence(timeout: 5))
+        XCTAssertFalse(withdraw.isEnabled, "nothing chosen yet")
+        app.buttons.matching(identifier: "published-card").element(boundBy: 0).tap()
+        app.buttons.matching(identifier: "published-card").element(boundBy: 1).tap()
+        XCTAssertTrue(withdraw.isEnabled)
+        sleep(1)
+        keepScreenshot(app, named: "published-select-ui.png")
+        withdraw.tap()
+        XCTAssertTrue(app.buttons["withdraw-confirm"].waitForExistence(timeout: 5), "taking them off asks first")
+        app.buttons["withdraw-confirm"].firstMatch.tap()
+        let fewer = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "118 张"), object: count)
+        XCTAssertEqual(XCTWaiter().wait(for: [fewer], timeout: 10), .completed)
+        XCTAssertTrue(withdraw.waitForNonExistence(timeout: 5), "choosing is over")
+        // Scrolling down brings the next pages, to the very last postcard (more than a year back).
+        let first = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: Date(timeIntervalSinceNow: -119 * 4 * 86_400))
+        let oldest = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(first.year!)年\(first.month!)月")).firstMatch
+        XCTAssertFalse(oldest.exists)
+        for _ in 0..<40 where !(oldest.exists && oldest.isHittable) { app.swipeUp(velocity: .fast) }
+        XCTAssertTrue(oldest.exists, "every postcard can be reached")
+        keepScreenshot(app, named: "published-page-end-ui.png")
+        // Back to 我的, where it was.
+        app.buttons["published-close"].tap()
+        XCTAssertTrue(app.buttons["mine-close"].waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.isHittable)
     }
 
     /// Check-ins on both sides of the Pacific: 我拍的 opens on them, not on the empty middle around Africa.
@@ -713,7 +779,8 @@ final class StreetRoamUITests: XCTestCase {
             sleep(6)
             XCTAssertEqual(dimension.value as? String, "3D")
             keepScreenshot(app, named: "map-3d-\(name)-near-ui.png")
-            for _ in 0 ..< 8 where dimension.value as? String != "2D" { zoom(0.4) }
+            // Pinching in from the edges moves the map less than pinching out does: allow more of them.
+            for _ in 0 ..< 16 where dimension.value as? String != "2D" { zoom(0.4) }
             XCTAssertEqual(dimension.value as? String, "2D", "further away it lies flat again")
             sleep(2)
             keepScreenshot(app, named: "map-3d-\(name)-flat-ui.png")

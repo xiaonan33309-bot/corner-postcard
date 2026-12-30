@@ -372,6 +372,16 @@ final class PreviewMapService: SharedMapService {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         file = folder.appendingPathComponent("shared-map-preview.json")
         own = (try? JSONDecoder().decode([SharedPostcard].self, from: Data(contentsOf: file))) ?? []
+        #if DEBUG
+        // Many postcards already on the map, four days apart: -map-test-published 120
+        let samples = Self.samples(around: MapPoint(latitude: 31.23, longitude: 121.47))
+        for index in 0 ..< UserDefaults.standard.integer(forKey: "map-test-published") {
+            var postcard = samples[index % samples.count]
+            postcard.id = UUID().uuidString
+            postcard.taken = Date(timeIntervalSinceNow: Double(-index) * 4 * 86_400)
+            own.append(postcard)
+        }
+        #endif
     }
 
     var isLive: Bool { false }
