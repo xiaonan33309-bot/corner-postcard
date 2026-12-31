@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import CoreML
 import Foundation
 import Vision
@@ -24,6 +25,10 @@ enum PortraitPass {
     /// A face may come out lighter than in the photo, but by no more than this (mean luma, 0-255). The portrait
     /// teacher sometimes draws dark skin light; dark skin must clearly stay dark.
     static let maxLighter: Float = 40
+    /// A redrawn face goes onto the finished postcard at the size it was drawn at, instead of being shrunk to the
+    /// canvas and enlarged again, as long as that stretches it by no more than this. Larger faces lose nothing on the
+    /// canvas and come out crisper through the sharpening model.
+    static let maxStretch = 1.6
 
     /// The numbers above, or a downloaded model's own.
     struct Numbers: Sendable, Equatable {
@@ -34,6 +39,8 @@ enum PortraitPass {
         var maxLighter = PortraitPass.maxLighter
         /// How much of the redrawn face shows: 1 all of it, 0 none.
         var strength: Float = 1
+        /// 0 leaves every face to the canvas.
+        var maxStretch = PortraitPass.maxStretch
 
         static let standard = Numbers()
 
@@ -44,6 +51,7 @@ enum PortraitPass {
             minimumSide = params.whole("portraitMinimumSide", PortraitPass.minimumSide, in: 32 ... 1024)
             maxLighter = Float(params.number("portraitMaxLighter", Double(PortraitPass.maxLighter), in: 0 ... 255))
             strength = Float(params.number("portraitStrength", 1, in: 0 ... 1))
+            maxStretch = params.number("portraitMaxStretch", PortraitPass.maxStretch, in: 0 ... 4)
         }
     }
 
@@ -151,10 +159,15 @@ enum PortraitPass {
         let before = faceLuma(photo, side: side, crop: crop), after = faceLuma(drawn, side: side, crop: crop)
         guard after > before + maxLighter, after > 0 else { return 1 }
         let factor = (before + maxLighter) / after
+        darken(&drawn, by: factor)
+        return factor
+    }
+
+    private static func darken(_ drawn: inout [UInt8], by factor: Float) {
+        guard factor < 1 else { return }
         for i in stride(from: 0, to: drawn.count, by: 4) {
             for c in 0 ..< 3 { drawn[i + c] = UInt8(max(0, min(255, (Float(drawn[i + c]) * factor).rounded()))) }
         }
-        return factor
     }
 
     /// Resamples a BGRA square (bilinear) to another size.
@@ -217,21 +230,61 @@ enum PortraitPass {
         return drawn ? out : nil
     }
 
+    /// A redrawn face as the model gave it, for the finished postcard.
+    struct Closeup {
+        var crop: Crop
+        /// BGRA, `tile` pixels square.
+        var pixels: [UInt8]
+        var tile: Int
+        /// The weights of `mask`, `crop.side` pixels square.
+        var mask: [Float]
+    }
+
     /// Redraws the faces of `photo` (the lifted canvas-sized photo the tiles were drawn from) into `canvas`.
-    /// `draw` runs the portrait function on a picture of `tile` pixels and returns BGRA bytes. Returns how many faces were redrawn.
+    /// `draw` runs the portrait function on a picture of `tile` pixels and returns BGRA bytes. Returns the redrawn faces.
     @discardableResult
     static func apply(_ canvas: inout [UInt8], photo: CGImage, crops: [Crop], tile: Int = TurboTiles.tile, numbers: Numbers = .standard,
-                      draw: (CGImage) throws -> [UInt8]) throws -> Int {
-        var count = 0
+                      draw: (CGImage) throws -> [UInt8]) throws -> [Closeup] {
+        var closeups: [Closeup] = []
         for crop in crops {
             try Task.checkCancellation()
             guard let cut = photo.cropping(to: CGRect(x: crop.x, y: crop.y, width: crop.side, height: crop.side)),
                   let original = pixels(of: photo, crop: crop) else { continue }
-            var piece = resized(try draw(cut), from: tile, to: crop.side)
-            keepSkinDark(&piece, photo: original, side: crop.side, crop: crop, maxLighter: numbers.maxLighter)
-            blend(&canvas, width: photo.width, piece: piece, crop: crop, mask: mask(crop).map { $0 * numbers.strength })
-            count += 1
+            var drawn = try draw(cut)
+            var piece = resized(drawn, from: tile, to: crop.side)
+            darken(&drawn, by: keepSkinDark(&piece, photo: original, side: crop.side, crop: crop, maxLighter: numbers.maxLighter))
+            let weights = mask(crop).map { $0 * numbers.strength }
+            blend(&canvas, width: photo.width, piece: piece, crop: crop, mask: weights)
+            closeups.append(Closeup(crop: crop, pixels: drawn, tile: tile, mask: weights))
         }
-        return count
+        return closeups
+    }
+
+    /// Lays the redrawn faces over the finished picture, which shows the canvas (`width` x `height`) enlarged.
+    static func laid(_ closeups: [Closeup], over picture: CIImage, width: Int, height: Int, numbers: Numbers = .standard) -> CIImage {
+        let scaleX = picture.extent.width / CGFloat(width), scaleY = picture.extent.height / CGFloat(height)
+        // The largest face was drawn first and stays underneath, as on the canvas.
+        return closeups.reduce(picture) { below, face in
+            let side = CGFloat(face.crop.side)
+            guard side * max(scaleX, scaleY) <= CGFloat(Double(face.tile) * numbers.maxStretch) else { return below }
+            // The weights go into the alpha channel, which Core Image does not colour-manage.
+            let weights = face.mask.flatMap { weight -> [UInt8] in
+                [UInt8](repeating: UInt8(max(0, min(255, (weight * 255).rounded()))), count: 4)
+            }
+            guard let drawn = TurboTiles.pixelBuffer(face.pixels, width: face.tile, height: face.tile),
+                  let mask = TurboTiles.pixelBuffer(weights, width: face.crop.side, height: face.crop.side) else { return below }
+            // Core Image counts y from the bottom.
+            let place = CGAffineTransform(translationX: picture.extent.minX + CGFloat(face.crop.x) * scaleX,
+                                          y: picture.extent.maxY - CGFloat(face.crop.y + face.crop.side) * scaleY)
+            func placed(_ buffer: CVPixelBuffer, _ size: Int) -> CIImage {
+                let fit = CGAffineTransform(scaleX: side * scaleX / CGFloat(size), y: side * scaleY / CGFloat(size))
+                return CIImage(cvPixelBuffer: buffer).transformed(by: fit.concatenating(place), highQualityDownsample: true)
+            }
+            return placed(drawn, face.tile)
+                .applyingFilter("CIBlendWithAlphaMask", parameters: [
+                    kCIInputBackgroundImageKey: below, kCIInputMaskImageKey: placed(mask, face.crop.side),
+                ])
+                .cropped(to: picture.extent)
+        }
     }
 }
