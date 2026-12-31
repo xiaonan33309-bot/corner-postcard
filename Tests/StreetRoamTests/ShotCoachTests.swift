@@ -282,6 +282,24 @@ final class ShotCoachTests: XCTestCase {
         if let eyes = man.eyes { XCTAssertLessThan(framing.place(eyes).y, 0.45) }
     }
 
+    func testEveryFramedPersonFitsTheDefaultCardFront() {
+        // The default front (风景印) shows about 81% of the picture's height: whoever is framed must fit in that, or
+        // the card cuts their head or knees off.
+        XCTAssertEqual(AutoFramer.cardShownHeight, 0.81, accuracy: 0.005)
+        let cases: [(PersonReading, ShotIntent)] = [
+            (person(eyesX: 0.55, top: 0.38, feet: 0.9, gaze: 0.8), .person(.fullBody)),
+            (person(eyesX: 0.4, top: 0.3, feet: 0.95), .person(.halfBody)),
+            (person(top: 0.1, feet: 0.92), .person(.fullBody)),
+        ]
+        for (one, intent) in cases {
+            let reading = level(SceneReading(people: [one]))
+            let advice = coach.advise(reading, intent: intent)
+            let (framing, _) = AutoFramer.framing(for: advice, reading: reading)
+            guard let box = AutoFramer.subjectBox(advice: advice, reading: reading), framing.scale < 0.99 else { continue }
+            XCTAssertTrue(AutoFramer.fitsCard(scale: framing.scale, box: box.insetBy(dx: -0.02, dy: -0.02)), "\(intent)")
+        }
+    }
+
     func testBigFullFigureStaysWhole() {
         let tall = person(top: 0.1, feet: 0.92)
         XCTAssertNil(tall.threeQuarter)
