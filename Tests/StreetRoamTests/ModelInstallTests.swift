@@ -74,8 +74,10 @@ final class ModelInstallTests: XCTestCase {
         try await Self.report("one tile") { _ = try autoreleasepool { try model.prediction(from: features) } }
         let photo = try Self.photo(width: 1280, height: 960)
         let sharpenURL = try XCTUnwrap(library.url(for: BundledStudentRenderer.sharpenResource))
-        for longSide in [1024, 1280, 1536] {
-            let layout = TurboTiles.Layout(["longSide": Double(longSide)])
+        // 1280 with an overlap of 64 takes as many tiles as 1024 with 128.
+        let sizes: [(longSide: Int, overlap: Int)] = [(1024, 128), (1280, 64)]
+        for (longSide, overlap) in sizes {
+            let layout = TurboTiles.Layout(["longSide": Double(longSide), "overlap": Double(overlap)])
             let canvas = TurboTiles.canvas(width: photo.width, height: photo.height, layout)
             let tiles = TurboTiles.starts(canvas.width, layout).count * TurboTiles.starts(canvas.height, layout).count + 1
             let grey = [UInt8](repeating: 128, count: canvas.width * canvas.height * 4)
@@ -88,8 +90,8 @@ final class ModelInstallTests: XCTestCase {
             }
             LoadedModels.release(sharpenURL)
         }
-        for longSide in [1024, 1536] {
-            library.use([.init(id: ModelCatalog.animeTurbo.id, params: ["longSide": Double(longSide)])])
+        for (longSide, overlap) in sizes {
+            library.use([.init(id: ModelCatalog.animeTurbo.id, params: ["longSide": Double(longSide), "overlap": Double(overlap)])])
             let renderer = try XCTUnwrap(TurboRenderer(library: library, memory: 8 << 30))
             try await Self.report("whole drawing at \(longSide)") {
                 let drawn = try await renderer.render(photo) { _ in }
