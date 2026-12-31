@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import CoreML
 import XCTest
 @testable import StreetRoam
@@ -73,6 +74,39 @@ final class PortraitPassTests: XCTestCase {
         XCTAssertEqual(canvas[(5 * 100 + 5) * 4], 20)
         XCTAssertEqual(canvas[((10 + 18) * 100 + 10 + 20) * 4], 220)
         XCTAssertEqual(PortraitPass.resized(piece, from: 40, to: 20).count, 20 * 20 * 4)
+    }
+
+    /// A small face keeps the fine lines it was drawn with, in the right place; on the canvas they would be averaged away.
+    func testASmallFaceKeepsItsDrawnDetailOnTheFinishedPicture() throws {
+        let crop = PortraitPass.Crop(x: 50, y: 10, side: 40, faceX: 12, faceY: 10, faceWidth: 16, faceHeight: 16)
+        // Black and white stripes, 4 of the 256 drawn pixels wide: less than one canvas pixel, 2.5 finished ones.
+        var stripes = [UInt8](repeating: 255, count: 256 * 256 * 4)
+        for i in 0 ..< 256 * 256 where (i % 256) / 4 % 2 == 0 { for c in 0 ..< 3 { stripes[i * 4 + c] = 0 } }
+        let face = PortraitPass.Closeup(crop: crop, pixels: stripes, tile: 256, mask: PortraitPass.mask(crop))
+        let grey = try XCTUnwrap(TurboTiles.pixelBuffer([UInt8](repeating: 128, count: 400 * 320 * 4), width: 400, height: 320))
+        let picture = CIImage(cvPixelBuffer: grey)
+
+        func reds(_ image: CIImage, row: Int, _ columns: Range<Int>) throws -> [Int] {
+            let made = try XCTUnwrap(CIContext().createCGImage(image, from: CGRect(x: 0, y: 0, width: 400, height: 320),
+                                                               format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)))
+            let pixels = try XCTUnwrap(DarkLift.rgba(made, width: 400, height: 320))
+            return columns.map { Int(pixels[(row * 400 + $0) * 4]) }
+        }
+        let laid = PortraitPass.laid([face], over: picture, width: 100, height: 80)
+        XCTAssertEqual(laid.extent, picture.extent)
+        // The face's middle is at canvas (70, 28), so at (280, 112) here.
+        let middle = try reds(laid, row: 112, 270 ..< 290)
+        XCTAssertGreaterThan(try XCTUnwrap(middle.max()) - (try XCTUnwrap(middle.min())), 150)
+        for value in try reds(laid, row: 320 - 112, 270 ..< 290) + reds(laid, row: 112, 100 ..< 120) {
+            XCTAssertEqual(value, 128, accuracy: 3, "nothing elsewhere")
+        }
+
+        // Too large to gain from it, or switched off by the manifest: left as the canvas has it.
+        var numbers = PortraitPass.Numbers()
+        numbers.maxStretch = 0.5
+        for value in try reds(PortraitPass.laid([face], over: picture, width: 100, height: 80, numbers: numbers), row: 112, 270 ..< 290) {
+            XCTAssertEqual(value, 128, accuracy: 3)
+        }
     }
 
     /// The two functions of one file are kept apart in the cache, and releasing the file lets both go but no other.
