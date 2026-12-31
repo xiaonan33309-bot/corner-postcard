@@ -34,7 +34,7 @@ struct PostcardFront: View {
         ZStack(alignment: .topLeading) {
             Color(red: 0.965, green: 0.937, blue: 0.878)
             art.place(10, 10, 186, 201)
-            PostageStamp(art: content.art).place(280, 12, 40, 50)
+            PostageStamp(art: content.art, focus: content.focus).place(280, 12, 40, 50)
             // Only the ring runs over the stamp: its picture is dark, and the place name must stay readable.
             postmark.rotationEffect(.degrees(-10)).place(218, 26, 70, 70)
             if content.showsDate {
@@ -121,7 +121,7 @@ struct PostcardFront: View {
                 .font(Typeface.numerals(8.5)).tracking(1.2).lineSpacing(1)
                 .foregroundStyle(Color(red: 0.137, green: 0.251, blue: 0.557))
                 .place(200, 18)
-            PostageStamp(art: content.art).place(278, 16, 38, 48)
+            PostageStamp(art: content.art, focus: content.focus).place(278, 16, 38, 48)
             postmark.rotationEffect(.degrees(-14)).place(227, 10, 58, 58)
             RuledLines(spacing: 22, color: Color(red: 0.851, green: 0.812, blue: 0.741)).place(200, 74, 116, 88)
             Text(messageOrHint(String(localized: "分享时在这里写几句话")))
@@ -474,12 +474,13 @@ struct VerticalText: View {
 /// A postage stamp with perforated edges and a small crop of the picture.
 struct PostageStamp: View {
     let art: UIImage
+    var focus: CGPoint = CGPoint(x: 0.5, y: 0.5)
 
     var body: some View {
         ZStack {
             Perforated().fill(.white)
                 .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
-            FilledImage(image: art).padding(5)
+            FilledImage(image: art, focus: focus).padding(5)
         }
     }
 

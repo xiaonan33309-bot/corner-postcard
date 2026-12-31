@@ -703,6 +703,7 @@ final class PostcardTests: XCTestCase {
                              signature: SignatureStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, directory: folder),
                              renderer: EchoRenderer(), messageWriter: writer)
         model.subjectFinder = { _ in finder.find() }
+        model.faceFinder = { _ in [] }
         return model
     }
 
@@ -789,6 +790,9 @@ final class PostcardTests: XCTestCase {
         try await wait { model.store.cards.first?.faces != nil && model.store.cards.first?.focus != nil }
         var card = try XCTUnwrap(model.store.cards.first)
         XCTAssertEqual(card.faces, [face])
+        // The subject is near the bottom, the face in the upper half: the fronts keep the face.
+        XCTAssertLessThan(try XCTUnwrap(card.focus).y, finder.answer.y)
+        XCTAssertEqual(card.focus, card.suggestedFocus)
         XCTAssertEqual(face.y, 0.3, accuracy: 0.001)
         XCTAssertEqual(PostcardStore(directory: folder).cards.first?.faces, [face])
         let stamp = card.mapStamp
