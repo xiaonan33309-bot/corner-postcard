@@ -591,8 +591,11 @@ struct MapHomeScreen: View {
         leaning = nil
         let distance = map.ground.distance(latitudeSpan: region.span.latitudeDelta, longitudeSpan: region.span.longitudeDelta,
                                        latitude: region.center.latitude)
-        // Close up it arrives in 3D at once, instead of flat first.
-        in3D = StreetView3D.isOn(distance: distance, before: false)
+        // Close up it arrives in 3D at once, instead of flat first. From another city it flies high over the ground,
+        // which would lay it flat again halfway: there it leans over once it has arrived.
+        let away = self.region.map { MapPoint(latitude: $0.center.latitude, longitude: $0.center.longitude)
+            .distance(to: MapPoint(latitude: region.center.latitude, longitude: region.center.longitude)) } ?? 0
+        in3D = StreetView3D.isOn(distance: distance, before: false) && (!animated || away < 50_000)
         pitch = in3D ? StreetView3D.pitch : 0
         withAnimation(animated ? .easeInOut(duration: 0.8) : nil) {
             position = in3D

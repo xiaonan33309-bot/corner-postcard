@@ -759,7 +759,9 @@ final class StreetRoamUITests: XCTestCase {
                 // The locate button goes to the card where the person is.
                 app.buttons["locate"].tap()
                 sleep(4)
-                XCTAssertGreaterThanOrEqual(shown(in: window.insetBy(dx: window.width / 4, dy: window.height / 4)), 1)
+                let pins = app.descendants(matching: .any).matching(identifier: "own-pin").allElementsBoundByIndex.map(\.frame)
+                let dimension = app.descendants(matching: .any).matching(identifier: "map-dimension").firstMatch.value as? String
+                XCTAssertGreaterThanOrEqual(shown(in: middle), 1, "the card where the person is; pins \(pins), \(dimension ?? "-")")
             }
             app.terminate()
         }
