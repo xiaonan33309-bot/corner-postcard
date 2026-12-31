@@ -34,6 +34,8 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
         let encoder: MLModel
         let decoder: MLModel
         let sampler: MessageSampler
+        /// How many drafts to write at most before taking the first usable one.
+        let drafts: Int
     }
 
     private let traditional: Bool
@@ -62,22 +64,27 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
         message(for: photo, seed: UInt64.random(in: 0 ... UInt64.max))
     }
 
-    /// A few tries with different seeds, in case one draw stops mid-sentence.
+    /// Several drafts with different seeds: the first clean one (MessageSampler.isClean) is shown. When none is clean,
+    /// the first usable one is, as before.
     func message(for photo: CGImage, seed: UInt64) -> String? {
         var random = SeededRandom(seed: seed)
         if isOfPeople(photo) { return placeLine(for: setting(photo), using: &random) }
         guard let models = loadedModels(), let memory = try? encode(photo, with: models.encoder) else { return nil }
-        for _ in 0 ..< 4 {
+        var fallback: String?
+        for _ in 0 ..< models.drafts {
             if Task.isCancelled { return nil }
             let written = try? models.sampler.generate(using: &random) { tokens in
                 try self.scores(after: tokens, memory: memory, decoder: models.decoder)
             }
-            if let text = written ?? nil {
-                if PlaceWords.speaksOfPerson(text) { return placeLine(for: setting(photo), using: &random) }
-                return inScript(text)
-            }
+            guard let text = written ?? nil else { continue }
+            if MessageSampler.isClean(text) { return finished(text, photo: photo, using: &random) }
+            fallback = fallback ?? text
         }
-        return nil
+        return fallback.map { finished($0, photo: photo, using: &random) }
+    }
+
+    private func finished(_ text: String, photo: CGImage, using random: inout SeededRandom) -> String {
+        PlaceWords.speaksOfPerson(text) ? placeLine(for: setting(photo), using: &random) : inScript(text)
     }
 
     private func placeLine(for setting: PlaceWords.Setting, using random: inout SeededRandom) -> String {
@@ -117,7 +124,7 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
         sampler.temperature = Float(params.number("temperature", Double(sampler.temperature), in: 0.1 ... 2))
         sampler.topP = Float(params.number("topP", Double(sampler.topP), in: 0.05 ... 1))
         sampler.repetitionPenalty = Float(params.number("repetitionPenalty", Double(sampler.repetitionPenalty), in: 1 ... 3))
-        return Models(encoder: encoder, decoder: decoder, sampler: sampler)
+        return Models(encoder: encoder, decoder: decoder, sampler: sampler, drafts: params.whole("drafts", 6, in: 1 ... 12))
     }
 
     /// The centre square of the photo, as the model was trained.

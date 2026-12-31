@@ -269,6 +269,28 @@ final class PostcardTests: XCTestCase {
         XCTAssertEqual(VerticalText.columns("。。。。。。。", size: 10, height: 54).joined().count, 7)
     }
 
+    func testColumnsDoNotSplitAWord() {
+        // Field case: 叶子 was set as 叶 at the foot of one column and 子 at the head of the next.
+        let text = "路边有棵树，枝干光秃，叶子都落尽了。你若在，也该站在这里看。"
+        let words = ["路边", "有", "棵", "树", "，", "枝干", "光秃", "，", "叶子", "都", "落尽", "了", "。",
+                     "你", "若", "在", "，", "也", "该", "站", "在", "这里", "看", "。"]
+        var starts = Set<Int>(), offset = 0
+        for word in words { starts.insert(offset); offset += word.count }
+        let columns = VerticalText.columns(text, size: 12, height: 86, wordStarts: starts).map { String($0) }
+        XCTAssertFalse(columns.contains { $0.hasSuffix("叶") }, "\(columns)")
+        XCTAssertEqual(columns.joined().count, text.count)
+        // With every character a word start the old breaking is kept.
+        XCTAssertEqual(VerticalText.columns(text, size: 12, height: 86, wordStarts: Set(0 ..< text.count)).map { String($0) },
+                       ["路边有棵树︐", "枝干光秃︐叶", "子都落尽了︒", "你若在︐也该", "站在这里看︒"])
+    }
+
+    func testSystemTokenizerKeepsCommonWordsTogether() {
+        let text = "路边有棵树，枝干光秃，叶子都落尽了。你若在，也该站在这里看。"
+        let columns = VerticalText.columns(text, size: 12, height: 86).map { String($0) }
+        XCTAssertFalse(columns.contains { $0.hasSuffix("叶") }, "\(columns)")
+        XCTAssertFalse(columns.contains { "︐︒".contains($0.first!) }, "\(columns)")
+    }
+
     func testLongVerticalMessageShrinksToStayInItsBox() {
         let message = String(repeating: "今天的天空特别蓝，寄给远方的你。", count: 4).prefix(60)
         let text = VerticalText(text: String(message), size: 12, width: 96, height: 86, color: .black)
@@ -832,6 +854,14 @@ final class PostcardTests: XCTestCase {
         XCTAssertEqual(model.phase, .home, "an import from the album returns to the album, not the camera")
         XCTAssertTrue(shots.all().isEmpty, "不要了 lets the photo go")
         XCTAssertEqual(model.store.cards.count, 1)
+    }
+
+    func testCleanDraftsHaveNoWornPhraseInventedActionOrRepeat() {
+        XCTAssertTrue(MessageSampler.isClean("花开得正盛，颜色浓得像要滴下来。春天走得慢，你那里也慢些。"))
+        XCTAssertFalse(MessageSampler.isClean("花开得正盛，颜色浓得像要滴下来。我站在这里，想起你总爱看花。"))
+        XCTAssertFalse(MessageSampler.isClean("绿茎斜伸，像刚栽好的样子。我摸了摸它们，它不动。"))
+        XCTAssertFalse(MessageSampler.isClean("风很轻，吹过河面。风很轻，我也很轻。"))
+        XCTAssertTrue(MessageSampler.isClean("一盏，一盏，路灯亮了。街上的人走得很慢。"), "a word may be said twice")
     }
 
     func testMessageModelLanguages() {

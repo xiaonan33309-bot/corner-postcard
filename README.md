@@ -42,6 +42,15 @@ Corner Kai 是霞鹜文楷屏幕阅读版的子集：保留全部常用汉字、
 
 增删文件后运行 `python3 ci/generate_xcodeproj.py` 重新生成工程文件。
 
+## 云端测试
+
+`iOS build and tests`（`.github/workflows/ios.yml`）手动启动：
+
+- **平时**：`tests` 用默认的 `changed`，只跑和改动有关的测试，对应关系在 `ci/changed_tests.py`。只想重跑某几项时填 `only`。
+- **合并前**：`tests` 选 `all`，跑全套。
+- **一次只排一种 Mac**：同一分支的第二次运行会等前一次结束，不要为了抢 Mac 换一种再排。不用 Intel Mac，那里太慢，测试会失败。
+- **排不到 Mac**：不用管。`retry-without-mac.yml` 会隔 30、60、120 分钟自动重试同一次运行；分支有新提交或新运行时就停。
+
 ## 版权
 
 代码和自带模型的版权归作者所有，公开仅供查看，未授权复制、修改或再发布。第三方字体、模型和图片按各自随附的许可证。训练照片的作者和许可见 `credits/`。

@@ -65,6 +65,33 @@ struct MessageSampler {
         return kept.last ?? Self.eos
     }
 
+    /// Phrases a draft should not have: worn phrases the model leans on, talk about the camera, and things the writer
+    /// would have to have done (touched, picked up, bitten) that a photo cannot show. The same lists as STOCK and CAMERA
+    /// in Training/message/teacher_prompt.py, plus the invented actions seen in the bundled model's lines.
+    static let avoided = [
+        "站在这里", "站在那里", "站在这儿", "是否也", "你若在", "你要是在", "你若是在", "同样的光", "同样的天", "一样的天",
+        "你也会喜欢", "想起你", "你说过", "站着不动", "摸", "伸手", "蹲下", "你若来", "拍完照", "你那边天也", "你那边也该",
+        "想你了", "像数着日子", "你若是来", "你要是来", "要是你在", "你如果在",
+        "相机", "快门", "镜头", "拍下", "拍照", "拍完", "照片", "取景",
+        "夹起", "咬", "我拿起", "吃过",
+    ]
+
+    /// A draft worth showing first: none of the avoided phrases, and no three characters said twice ("风很轻，风很轻").
+    /// A word said twice stays allowed ("一盏，一盏"): the voice may repeat a word gently.
+    /// On 40 held-out photos (Dec 30) taking the first such draft of eight removed every line with a worn phrase or an
+    /// invented action (13 of 40), with the same match to the photo as before by an independent image-text model.
+    static func isClean(_ text: String) -> Bool {
+        if avoided.contains(where: text.contains) { return false }
+        let characters = Array(text)
+        var runs = Set<String>()
+        for index in characters.indices.dropLast(2) {
+            let run = String(characters[index ... index + 2])
+            if run.contains(where: { "，。、；：？！…".contains($0) }) { continue }
+            if !runs.insert(run).inserted { return false }
+        }
+        return true
+    }
+
     /// Cuts the text after its last full sentence and checks the length. Nil when nothing usable is left.
     /// The last clause stops in the middle of a thought: it ends on a word that needs another after it, or it is only
     /// "这样的" with a character or two.

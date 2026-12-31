@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(NaturalLanguage)
+import NaturalLanguage
+#endif
 
 /// One postcard front at its 332 x 221 design size. Scale it with `ScaledPostcard` or render it with
 /// `PostcardExporter`.
@@ -347,23 +350,77 @@ struct VerticalText: View {
     static func columnWidth(_ size: CGFloat) -> CGFloat { size * 1.625 }
 
     static func columns(_ text: String, size: CGFloat, height: CGFloat) -> [[Character]] {
+        columns(text, size: size, height: height, wordStarts: wordStarts(text))
+    }
+
+    static func columns(_ text: String, size: CGFloat, height: CGFloat, wordStarts starts: Set<Int>) -> [[Character]] {
         let perColumn = max(1, Int(height / (size * 1.08)))
+        let characters = Array(text)
         var result: [[Character]] = [[]]
-        for character in text {
-            if character == "\n" { result.append([]); continue }
+        // For each glyph in the current column: may a column begin with it (it starts a word)?
+        var startsWord: [Bool] = []
+        for (index, character) in characters.enumerated() {
+            if character == "\n" { result.append([]); startsWord = []; continue }
             let glyph = vertical[character] ?? character
             if result[result.count - 1].count == perColumn {
                 // The characters before a comma or a full stop go to the next column with it, and an opening quote
                 // goes with what it opens.
                 var column = result.removeLast(), carried: [Character] = []
+                var carriedStarts: [Bool] = []
                 while column.count > 1, let last = column.last, opening.contains(last) || closing.contains(carried.first ?? glyph) {
                     carried.insert(column.removeLast(), at: 0)
+                    carriedStarts.insert(startsWord.removeLast(), at: 0)
+                }
+                // A word is not split across two columns (叶|子): if the next glyph continues a word, the start of
+                // that word moves over too, as long as no more than three glyphs move and the column stays at least
+                // half full.
+                if carried.isEmpty, !starts.contains(index), !closing.contains(glyph) {
+                    var back = startsWord.count - 1
+                    while back > 0, !startsWord[back] { back -= 1 }
+                    let moved = column.count - back
+                    if back > 0, moved <= 3, back * 2 >= perColumn {
+                        carried = Array(column[back...])
+                        carriedStarts = Array(startsWord[back...])
+                        column.removeLast(moved)
+                    }
                 }
                 result += [column, carried]
+                startsWord = carriedStarts
             }
             result[result.count - 1].append(glyph)
+            startsWord.append(starts.contains(index) || !isHan(character))
         }
         return result.filter { !$0.isEmpty }
+    }
+
+    private static func isHan(_ character: Character) -> Bool {
+        character.unicodeScalars.contains { (0x3400 ... 0x9FFF).contains($0.value) || (0xF900 ... 0xFAFF).contains($0.value) }
+    }
+
+    /// Character offsets where a word begins. Without a tokenizer every character counts as a word start, which is
+    /// the old behaviour: break anywhere.
+    static func wordStarts(_ text: String) -> Set<Int> {
+        #if canImport(NaturalLanguage)
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = text
+        tokenizer.setLanguage(.simplifiedChinese)
+        var starts = Set<Int>()
+        tokenizer.enumerateTokens(in: text.startIndex ..< text.endIndex) { range, _ in
+            starts.insert(text.distance(from: text.startIndex, to: range.lowerBound))
+            return true
+        }
+        // Characters the tokenizer skipped (punctuation, spaces) may begin a column as far as words go.
+        var covered = Set<Int>()
+        tokenizer.enumerateTokens(in: text.startIndex ..< text.endIndex) { range, _ in
+            let a = text.distance(from: text.startIndex, to: range.lowerBound)
+            let b = text.distance(from: text.startIndex, to: range.upperBound)
+            covered.formUnion(a ..< b)
+            return true
+        }
+        return starts.union(Set(0 ..< text.count).subtracting(covered))
+        #else
+        return Set(0 ..< text.count)
+        #endif
     }
 
     /// The largest size, in half-point steps, whose columns fit the width.
