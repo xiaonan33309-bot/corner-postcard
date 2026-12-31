@@ -744,7 +744,18 @@ final class StreetRoamUITests: XCTestCase {
             }
             XCTAssertGreaterThanOrEqual(shown(in: window), pins, own)
             keepScreenshot(app, named: "map-mine-pacific-ui.png")
+            // Every place is one tap away, the last one first.
+            let areas = app.buttons.matching(identifier: "own-area")
+            XCTAssertEqual(areas.count, own.split(separator: ";").count)
             if own.contains("37.79") {
+                let middle = window.insetBy(dx: window.width / 4, dy: window.height / 4)
+                areas.element(boundBy: 0).tap()
+                sleep(4)
+                XCTAssertGreaterThanOrEqual(shown(in: middle), 1, "the card in San Francisco")
+                areas.element(boundBy: 1).tap()
+                sleep(4)
+                XCTAssertGreaterThanOrEqual(shown(in: middle), 1, "the card in Osaka")
+                keepScreenshot(app, named: "map-mine-area-ui.png")
                 // The locate button goes to the card where the person is.
                 app.buttons["locate"].tap()
                 sleep(4)
