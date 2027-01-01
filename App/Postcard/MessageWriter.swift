@@ -36,6 +36,11 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
         let sampler: MessageSampler
         /// How many drafts to write at most before taking the first usable one.
         let drafts: Int
+        /// MessageSampler.guided: how hard to lean away from what the model writes for any photo (0 = off), and
+        /// the memory of a plain grey photo to lean away from.
+        let guidance: Float
+        let plausibility: Float
+        let blank: MLMultiArray?
     }
 
     private let traditional: Bool
@@ -74,7 +79,10 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
         for _ in 0 ..< models.drafts {
             if Task.isCancelled { return nil }
             let written = try? models.sampler.generate(using: &random) { tokens in
-                try self.scores(after: tokens, memory: memory, decoder: models.decoder)
+                let photo = try self.scores(after: tokens, memory: memory, decoder: models.decoder)
+                guard let blank = models.blank, models.guidance > 0 else { return photo }
+                let plain = try self.scores(after: tokens, memory: blank, decoder: models.decoder)
+                return MessageSampler.guided(photo, blank: plain, strength: models.guidance, plausibility: models.plausibility)
             }
             guard let text = written ?? nil else { continue }
             if MessageSampler.isClean(text) { return finished(text, photo: photo, using: &random) }
@@ -124,7 +132,21 @@ final class MessageWriter: MessageWriting, @unchecked Sendable {
         sampler.temperature = Float(params.number("temperature", Double(sampler.temperature), in: 0.1 ... 2))
         sampler.topP = Float(params.number("topP", Double(sampler.topP), in: 0.05 ... 1))
         sampler.repetitionPenalty = Float(params.number("repetitionPenalty", Double(sampler.repetitionPenalty), in: 1 ... 3))
-        return Models(encoder: encoder, decoder: decoder, sampler: sampler, drafts: params.whole("drafts", 6, in: 1 ... 12))
+        let guidance = Float(params.number("guidance", 0.5, in: 0 ... 2))
+        let blank = guidance > 0 ? Self.grey().flatMap { try? encode($0, with: encoder) } : nil
+        return Models(encoder: encoder, decoder: decoder, sampler: sampler, drafts: params.whole("drafts", 6, in: 1 ... 12),
+                      guidance: blank == nil ? 0 : guidance,
+                      plausibility: Float(params.number("plausibility", 0.1, in: 0.001 ... 1)), blank: blank)
+    }
+
+    /// A plain mid-grey square: what the model writes for it is what it would write for any photo.
+    static func grey(side: Int = 224) -> CGImage? {
+        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.setFillColor(red: 128 / 255, green: 128 / 255, blue: 128 / 255, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        return context.makeImage()
     }
 
     /// The centre square of the photo, as the model was trained.
