@@ -916,6 +916,17 @@ final class PostcardTests: XCTestCase {
         XCTAssertTrue(MessageSampler.isClean("一盏，一盏，路灯亮了。街上的人走得很慢。"), "a word may be said twice")
     }
 
+    func testGuidanceFavoursWhatThePhotoShowsAndRulesOutTheUnlikely() {
+        // Characters 0 and 1 are equally likely for the photo; 1 is what the model writes for any photo.
+        let photo: [Float] = [2, 2, 0, -8], blank: [Float] = [0, 3, 0, 0]
+        let guided = MessageSampler.guided(photo, blank: blank, strength: 0.5, plausibility: 0.1)
+        XCTAssertGreaterThan(guided[0], guided[1])
+        XCTAssertEqual(guided[3], -.infinity, "far less likely than the best: ruled out")
+        XCTAssertTrue(guided[2].isFinite)
+        XCTAssertEqual(MessageSampler.guided(photo, blank: blank, strength: 0, plausibility: 0.1), photo, "off")
+        XCTAssertNotNil(MessageWriter.grey())
+    }
+
     func testMessageModelLanguages() {
         XCTAssertEqual(MessageWriter.chineseScript("zh-Hans"), .simplified)
         XCTAssertEqual(MessageWriter.chineseScript("zh-Hant"), .traditional)
