@@ -31,6 +31,7 @@ taking an entry out puts the old numbers back. Numbers outside the limits are br
 | `portraitFaces`, `portraitMinimumSide` | animeturbo, animeportrait | Most faces redrawn, and the smallest square (4, 192) |
 | `portraitSpread`, `portraitDrop` | animeturbo, animeportrait | Size and height of the square around a face (2.4, 0.25) |
 | `portraitStrength`, `portraitMaxLighter` | animeturbo, animeportrait | How much of the redrawn face shows, and how much lighter it may be (1, 40) |
+| `portraitMaxStretch` | animeturbo, animeportrait | Redrawn faces go onto the finished picture at their drawn size when that stretches them no more than this (1.6); 0 turns it off |
 | `temperature`, `topP`, `repetitionPenalty` | message | How freely the default message is written (0.8, 0.9, 1.3) |
 | `drafts` | message | Most drafts written per photo before the first usable one is taken; the first clean one wins (6, 1-12) |
 

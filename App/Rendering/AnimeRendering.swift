@@ -263,6 +263,7 @@ struct TurboRenderer: AnimeRendering {
                 }
             }
             var drawnPixels = blend.finished(overview: overview)
+            var closeups: [PortraitPass.Closeup] = []
             if !crops.isEmpty, #available(iOS 18.0, *) {
                 // Faces are redrawn by the portrait function; if it cannot be loaded or fails, they keep the tiles.
                 // A model that draws portraits itself just stays loaded. Otherwise only one of the two functions is in
@@ -282,8 +283,8 @@ struct TurboRenderer: AnimeRendering {
                 if let faceModel {
                     var redrawn = drawnPixels
                     do {
-                        try PortraitPass.apply(&redrawn, photo: photo, crops: crops, tile: try Self.tile(of: faceModel),
-                                               numbers: faceNumbers) { cut in
+                        closeups = try PortraitPass.apply(&redrawn, photo: photo, crops: crops, tile: try Self.tile(of: faceModel),
+                                                          numbers: faceNumbers) { cut in
                             let pixels = try draw(cut, with: faceModel, portrait: true)
                             done += 1
                             progress(0.05 + 0.8 * done / steps)
@@ -308,7 +309,8 @@ struct TurboRenderer: AnimeRendering {
             let scaled = drawn.transformed(by: CGAffineTransform(scaleX: CGFloat(target.width) / drawn.extent.width,
                                                                   y: CGFloat(target.height) / drawn.extent.height))
             let context = CIContext(options: [.cacheIntermediates: false])
-            guard let result = context.createCGImage(finish.applied(to: scaled), from: CGRect(x: 0, y: 0, width: target.width, height: target.height),
+            let picture = PortraitPass.laid(closeups, over: scaled, width: canvas.width, height: canvas.height, numbers: faceNumbers)
+            guard let result = context.createCGImage(finish.applied(to: picture), from: CGRect(x: 0, y: 0, width: target.width, height: target.height),
                                                      format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
             else { throw BundledStudentRenderer.RenderError.failed }
             progress(1)
