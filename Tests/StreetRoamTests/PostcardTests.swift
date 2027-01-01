@@ -151,6 +151,53 @@ final class PostcardTests: XCTestCase {
         XCTAssertGreaterThan(try difference(kept, plain), 4)
     }
 
+    /// A photo taken without AI 构图 still gets colours when it is saved as 存调色照片.
+    func testTonedPhotoWithoutALookGetsOne() async throws {
+        let bytes = NSMutableData()
+        let target = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(target, try street(), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(target))
+        let original = bytes as Data
+        XCTAssertFalse(ToneRenderer.suggestedLook(for: original).isNone)
+        let store = PostcardStore(directory: folder)
+        let art = try street()
+        try store.add(art: art, encoded: PostcardStore.encoded(art), original: original)
+        let card = try XCTUnwrap(store.cards.first)
+        XCTAssertNil(card.look)
+        let savedData = await store.tonedPhoto(for: card)
+        let kept = try PhotoInput.uprightImage(from: XCTUnwrap(savedData))
+        XCTAssertGreaterThan(try difference(kept, PhotoInput.uprightImage(from: original)), 1)
+    }
+
+    /// Strong contrast deepens shadows and leaves the middle alone, and every step of a dark ramp stays its own step.
+    func testContrastKeepsDetailInShadowsAndHighlights() throws {
+        for contrast in [0.08, 0.16, 0.26] {
+            let curve = (0...100).map { ToneRenderer.contrasted(Double($0) / 100, by: contrast) }
+            XCTAssertEqual(curve[0], 0, accuracy: 1e-9)
+            XCTAssertEqual(curve[50], 0.5, accuracy: 1e-9)
+            XCTAssertEqual(curve[100], 1, accuracy: 1e-9)
+            for (darker, lighter) in zip(curve, curve.dropFirst()) { XCTAssertGreaterThan(lighter, darker) }
+        }
+
+        // The same through Core Image: eight greys, each a 16-pixel square.
+        let greys: [UInt8] = [0, 30, 60, 90, 130, 188, 245, 255]
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 128, height: 16, bitsPerComponent: 8, bytesPerRow: 512,
+                                              space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for (index, grey) in greys.enumerated() {
+            let value = CGFloat(grey) / 255
+            context.setFillColor(try XCTUnwrap(CGColor(colorSpace: space, components: [value, value, value, 1])))
+            context.fill(CGRect(x: index * 16, y: 0, width: 16, height: 16))
+        }
+        let toned = try XCTUnwrap(ToneRenderer.apply(ToneLook(contrast: 0.26), to: XCTUnwrap(context.makeImage())))
+        context.draw(toned, in: CGRect(x: 0, y: 0, width: 128, height: 16))
+        let pixels = UnsafeRawBufferPointer(start: try XCTUnwrap(context.data), count: 512 * 16)
+        let got = greys.indices.map { Int(pixels[8 * 512 + ($0 * 16 + 8) * 4]) }
+        for (value, wanted) in zip(got, [0, 10, 30, 58, 109, 188, 251, 255]) {
+            XCTAssertEqual(Double(value), Double(wanted), accuracy: 3, "\(got)")
+        }
+    }
+
     /// Mean difference per colour value, 0 to 255.
     private func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
         func pixels(_ image: CGImage) throws -> [UInt8] {
