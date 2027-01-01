@@ -56,6 +56,10 @@ enum AutoFramer {
     static let maximumZoom = 1.8
     /// Portrait frames: width / height.
     static let aspect = 3.0 / 4.0
+    /// How much of the picture's height the default postcard front (风景印, a 186 x 201 window) shows: it crops a 3:4
+    /// picture to about 81% of its height. What is being shot must fit in that much, or the card cuts it. The other
+    /// fronts are wider still; a camera margin can't cover those for an upright picture, so they are left to the card.
+    static let cardShownHeight = (186.0 / 201.0 > aspect) ? aspect / (186.0 / 201.0) : 1.0
 
     static func framing(for advice: CoachAdvice, reading: SceneReading) -> (Framing, FramingChange) {
         var change = FramingChange()
@@ -101,7 +105,8 @@ enum AutoFramer {
         // Whole: never cut what is being shot; give room back until it fits.
         var centre = window(scale: scale, angle: angle, key: key, target: target)
         if let box = subject?.insetBy(dx: -0.02, dy: -0.02) {
-            while scale < fitTurn - 0.001, !contains(centre: centre, scale: scale, box: box) {
+            while scale < fitTurn - 0.001,
+                  !contains(centre: centre, scale: scale, box: box) || !fitsCard(scale: scale, box: box) {
                 scale = min(fitTurn, scale + 0.04)
                 centre = window(scale: scale, angle: angle, key: key, target: target)
             }
@@ -145,6 +150,13 @@ enum AutoFramer {
         let halfX = min(0.5, scale / 2 * (c + s / aspect))
         let halfY = min(0.5, scale / 2 * (c + s * aspect))
         return CGPoint(x: min(max(x, halfX), 1 - halfX), y: min(max(y, halfY), 1 - halfY))
+    }
+
+    /// Tall enough room in the window for the subject to stay whole on the default card front.
+    static func fitsCard(scale: Double, box: CGRect) -> Bool {
+        let clipped = box.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard !clipped.isNull else { return true }
+        return Double(clipped.height) <= scale * cardShownHeight + 0.001
     }
 
     static func contains(centre: CGPoint, scale: Double, box: CGRect) -> Bool {
