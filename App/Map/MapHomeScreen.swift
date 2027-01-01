@@ -576,10 +576,15 @@ struct MapHomeScreen: View {
                 move(to: MKCoordinateRegion(center: userPoint.coordinate, latitudinalMeters: radius * 2.4, longitudinalMeters: radius * 2.4))
                 return
             }
-            guard let frame = OwnRange.frame(ownPoints) else { return }
-            move(to: MKCoordinateRegion(center: frame.center.coordinate,
-                                        span: MKCoordinateSpan(latitudeDelta: frame.latitudeSpan, longitudeDelta: frame.longitudeSpan)))
+            show(own: ownPoints)
         }
+    }
+
+    /// Moves the map to these check-ins of the person's own.
+    private func show(own points: [MapPoint]) {
+        guard let frame = OwnRange.frame(points, aspect: map.ground.aspect) else { return }
+        move(to: MKCoordinateRegion(center: frame.center.coordinate,
+                                    span: MKCoordinateSpan(latitudeDelta: frame.latitudeSpan, longitudeDelta: frame.longitudeSpan)))
     }
 
     private func move(to region: MKCoordinateRegion, animated: Bool = true) {
@@ -589,8 +594,11 @@ struct MapHomeScreen: View {
         leaning = nil
         let distance = map.ground.distance(latitudeSpan: region.span.latitudeDelta, longitudeSpan: region.span.longitudeDelta,
                                        latitude: region.center.latitude)
-        // Close up it arrives in 3D at once, instead of flat first.
-        in3D = StreetView3D.isOn(distance: distance, before: false)
+        // Close up it arrives in 3D at once, instead of flat first. From another city it flies high over the ground,
+        // which would lay it flat again halfway: there it leans over once it has arrived.
+        let away = self.region.map { MapPoint(latitude: $0.center.latitude, longitude: $0.center.longitude)
+            .distance(to: MapPoint(latitude: region.center.latitude, longitude: region.center.longitude)) } ?? 0
+        in3D = StreetView3D.isOn(distance: distance, before: false) && (!animated || away < 50_000)
         pitch = in3D ? StreetView3D.pitch : 0
         withAnimation(animated ? .easeInOut(duration: 0.8) : nil) {
             position = in3D
@@ -778,6 +786,10 @@ struct MapHomeScreen: View {
                 RouteCard(finder: routes, close: closeRoute).transition(.move(edge: .bottom).combined(with: .opacity))
             } else if !nearby.isEmpty {
                 nearbyStrip(nearby)
+            } else if tab == .mine {
+                let areas = ownAreas
+                // With one place there is nowhere else to go.
+                if areas.count > 1 { areaStrip(areas) }
             }
             bottomBar
         }
@@ -826,6 +838,46 @@ struct MapHomeScreen: View {
             // covers the map.
             .frame(height: 82)
         }
+    }
+
+    private struct OwnArea: Identifiable {
+        /// The newest first.
+        let cards: [Postcard]
+        let name: String
+        var id: UUID { cards[0].id }
+    }
+
+    private var ownAreas: [OwnArea] {
+        let cards = ownCards
+        return OwnAreas.groups(ownPoints).map { group in
+            let own = group.map { cards[$0] }
+            // A name the person wrote themselves need not have a city in it.
+            let cities = own.filter { $0.placeDetailed == true }.map { OwnAreas.city(in: $0.place) }
+            return OwnArea(cards: own, name: OwnAreas.name(of: cities) ?? own.map(\.place).first { !$0.isEmpty } ?? String(localized: "街角"))
+        }
+    }
+
+    /// Where the person has been, the last place first. A tap goes there: places on other continents do not fit on one
+    /// screen.
+    private func areaStrip(_ areas: [OwnArea]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(areas) { area in
+                    Button {
+                        stopFollowing()
+                        show(own: area.cards.compactMap(\.location).map { MapPoint(latitude: $0.latitude, longitude: $0.longitude) })
+                    } label: {
+                        AreaCard(name: area.name, image: images.image(for: area.cards[0], store: store), count: area.cards.count, last: area.cards[0].created)
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.97))
+                    .accessibilityIdentifier("own-area")
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 6)
+        }
+        // See nearbyStrip.
+        .frame(height: 82)
     }
 
     private var bottomBar: some View {
@@ -985,6 +1037,41 @@ private struct NearbyCard: View {
         .frame(height: 50)
         .padding(8)
         .quietCard(radius: 16)
+    }
+}
+
+/// One place in the strip of 我拍的: its newest picture, how many cards are there, and when the last one was made.
+private struct AreaCard: View {
+    let name: String
+    let image: UIImage?
+    let count: Int
+    let last: Date
+
+    var body: some View {
+        HStack(spacing: 10) {
+            PinThumbnail(image: image)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: name)
+                    .font(Typeface.kai(14.5))
+                    .foregroundStyle(Quiet.ink)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                HStack(spacing: 5) {
+                    Image(systemName: "camera").font(.system(size: 9.5, weight: .light)).foregroundStyle(Quiet.dusk)
+                    Text(verbatim: "\(count)").monospacedDigit()
+                    Text(verbatim: "·")
+                    Text(last, format: .dateTime.year().month(.defaultDigits)).monospacedDigit()
+                }
+                .font(Quiet.body(11))
+                .foregroundStyle(Quiet.secondary)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(width: 104, alignment: .leading)
+        }
+        .frame(height: 50)
+        .padding(8)
+        .quietCard(radius: 16)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: name + ", ") + Text("我拍的 · \(count)"))
     }
 }
 
