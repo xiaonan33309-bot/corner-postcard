@@ -22,7 +22,7 @@ MAP = ["testOfflineMapSaysSoAndTheAppStillOpens", "testOwnMapShowsCardsOnBothSid
        "testTheMapStandsIn3DCloseUpAndLiesFlatFurtherAway", "testTheMapTurnsWithThePhoneAndShowsTheWayToAPostcard"]
 UPDATE = ["testAModelUpdateStaysOutOfTheWay"]
 BACK = ["testSwipingFromTheLeftEdgeGoesBack"]
-POSTCARD = ["PostcardTests", "PlaceWordsTests", "MessageSamplerTests", "PostmarkPlacementTests", "PostmarkDrawingTests"]
+POSTCARD = ["PostcardTests", "PlaceWordsTests", "MessageSamplerTests", "PostmarkPlacementTests", "PictureFocusTests", "PostmarkDrawingTests"]
 
 # The first line that fits a file counts, so files come before their folder. A name that starts with "test" is a UI test,
 # any other a class of unit tests. None: the file reaches every screen, so everything is tested.

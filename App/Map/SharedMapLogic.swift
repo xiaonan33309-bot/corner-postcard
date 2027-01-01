@@ -215,7 +215,8 @@ enum OwnRange {
     /// Room for every point, never closer than a few streets. The earth is round: Tokyo and Honolulu are framed
     /// across the Pacific, not around Africa. Points too far apart for one screen: the part with the most of them,
     /// and of two such parts the one with the newest (the last in `points`).
-    static func frame(_ points: [MapPoint]) -> (center: MapPoint, latitudeSpan: Double, longitudeSpan: Double)? {
+    /// `aspect` is the screen's width over its height.
+    static func frame(_ points: [MapPoint], aspect: Double = 0.46) -> (center: MapPoint, latitudeSpan: Double, longitudeSpan: Double)? {
         var best: (shown: [Int], west: Double, width: Double)?
         for start in points {
             // How far east of this point each of them lies.
@@ -231,8 +232,52 @@ enum OwnRange {
         guard let best else { return nil }
         let latitudes = best.shown.map { points[$0].latitude }
         guard let south = latitudes.min(), let north = latitudes.max() else { return nil }
-        return (MapPoint(latitude: (south + north) / 2, longitude: (best.west + best.width / 2).remainder(dividingBy: 360)),
-                min(max((north - south) * 1.5, 0.02), 150), max(best.width * 1.4, 0.02))
+        let middle = (south + north) / 2, wide = max(best.width * 1.4, 0.02)
+        let tall = min(max((north - south) * 1.9, wide * max(0.05, cos(middle * .pi / 180)) / aspect), 150)
+        // The bar at the bottom and the places above it cover more than what lies over the top of the map.
+        return (MapPoint(latitude: max(-85, middle - tall * 0.05), longitude: (best.west + best.width / 2).remainder(dividingBy: 360)),
+                tall, wide)
+    }
+}
+
+/// The places the person has been to, each with its cards: the way to those that are off the screen.
+enum OwnAreas {
+    /// About a city with what is around it.
+    static let reach = 50_000.0
+
+    /// The points of one area together, as places in `points`, which are oldest first. The area of the newest comes
+    /// first, and so does the newest in each.
+    static func groups(_ points: [MapPoint]) -> [[Int]] {
+        var groups: [[Int]] = []
+        for index in points.indices.reversed() {
+            if let group = groups.firstIndex(where: { points[$0[0]].distance(to: points[index]) <= reach }) {
+                groups[group].append(index)
+            } else {
+                groups.append([index])
+            }
+        }
+        return groups
+    }
+
+    /// Only the city of a place name as PlaceFinder writes it: "上海市" from "上海市 徐汇区 武康路", "Paris" from
+    /// "Rue de Rivoli, Paris".
+    static func city(in place: String) -> String {
+        if let comma = place.range(of: ", ", options: .backwards) { return String(place[comma.upperBound...]) }
+        func isAsian(_ text: Substring) -> Bool {
+            text.range(of: "[\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Hangul}]", options: .regularExpression) != nil
+        }
+        let words = place.split(separator: " ")
+        guard let first = words.first, words.contains(where: isAsian) else { return place }
+        // A foreign city can stay in Latin letters, in more than one word.
+        return isAsian(first) ? String(first) : words.prefix { !isAsian($0) }.joined(separator: " ")
+    }
+
+    /// What to call an area: the city most of its cards are in.
+    static func name(of cities: [String]) -> String? {
+        let named = cities.filter { !$0.isEmpty }
+        let counts = Dictionary(named.map { ($0, 1) }, uniquingKeysWith: +)
+        // The first of the most common ones, so the name does not change between two that are even.
+        return named.first { counts[$0] == counts.values.max() }
     }
 }
 

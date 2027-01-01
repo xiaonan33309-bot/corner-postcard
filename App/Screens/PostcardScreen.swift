@@ -239,11 +239,12 @@ struct PostcardScreen: View {
             }
     }
 
-    private func setFocus(_ focus: FocusPoint, animated: Bool = true) {
+    private func setFocus(_ focus: FocusPoint, suggested: Bool = false, animated: Bool = true) {
         // Start from the saved card: its words or place may have come in while the subject was looked for.
         var card = store.cards.first(where: { $0.id == draft.card.id }) ?? draft.card
-        guard card.focus != focus else { return }
+        guard card.focus != focus || (suggested && card.suggestedFocus != focus) else { return }
         card.focus = focus
+        if suggested { card.suggestedFocus = focus }
         if animated {
             withAnimation(Motion.settle) { model.update(card) }
         } else {
@@ -259,7 +260,7 @@ struct PostcardScreen: View {
                 Text("画面位置").font(Quiet.body(15)).foregroundStyle(Quiet.ink).lineLimit(1)
                 Spacer(minLength: 12)
                 Menu {
-                    Button { Task { setFocus(await model.suggestedFocus(for: draft.card, art: draft.art)) } } label: {
+                    Button { Task { setFocus(await model.suggestedFocus(for: draft.card, art: draft.art), suggested: true) } } label: {
                         Label("AI 推荐", systemImage: "sparkles")
                     }
                     .accessibilityIdentifier("focus-suggested")

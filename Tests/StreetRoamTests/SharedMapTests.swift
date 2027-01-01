@@ -411,6 +411,30 @@ final class SharedMapTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(OwnRange.frame([sanFrancisco, tokyo])).center.longitude, 139.76, accuracy: 0.01)
     }
 
+    func testOwnCardsAreGroupedByTheCityTheyAreIn() {
+        let tokyo = MapPoint(latitude: 35.68, longitude: 139.76), yokohama = MapPoint(latitude: 35.44, longitude: 139.64)
+        let osaka = MapPoint(latitude: 34.69, longitude: 135.50), sanFrancisco = MapPoint(latitude: 37.79, longitude: -122.41)
+        XCTAssertEqual(OwnAreas.groups([]), [])
+        XCTAssertEqual(OwnAreas.groups([tokyo, osaka, sanFrancisco, yokohama]), [[3, 0], [2], [1]], "the last place first")
+
+        XCTAssertEqual(OwnAreas.city(in: "上海市 徐汇区 武康路"), "上海市")
+        XCTAssertEqual(OwnAreas.city(in: "世田谷区 中町1丁目"), "世田谷区")
+        XCTAssertEqual(OwnAreas.city(in: "Rue de Rivoli, Paris"), "Paris")
+        XCTAssertEqual(OwnAreas.city(in: "San Francisco 联合广场"), "San Francisco")
+        XCTAssertEqual(OwnAreas.city(in: "San Francisco"), "San Francisco")
+        XCTAssertEqual(OwnAreas.city(in: ""), "")
+        XCTAssertEqual(OwnAreas.name(of: ["横滨市", "", "东京都", "东京都"]), "东京都")
+        XCTAssertEqual(OwnAreas.name(of: ["横滨市", "东京都"]), "横滨市", "even: the newest")
+        XCTAssertNil(OwnAreas.name(of: [""]))
+    }
+
+    func testOwnCardsStayClearOfTheBarsOverTheMap() throws {
+        let frame = try XCTUnwrap(OwnRange.frame([MapPoint(latitude: 31, longitude: 121), MapPoint(latitude: 41, longitude: 121)]))
+        let top = frame.center.latitude + frame.latitudeSpan / 2, bottom = frame.center.latitude - frame.latitudeSpan / 2
+        XCTAssertGreaterThan((top - 41) / frame.latitudeSpan, 0.18)
+        XCTAssertGreaterThan((31 - bottom) / frame.latitudeSpan, 0.24)
+    }
+
     func testFootstepsCrossThePacificTheShortWay() {
         let tokyo = MapPoint(latitude: 35, longitude: 140), osaka = MapPoint(latitude: 34, longitude: 135)
         let west = MapPoint(latitude: 38, longitude: -120)
