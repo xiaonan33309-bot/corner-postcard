@@ -34,7 +34,7 @@ struct PostcardFront: View {
         ZStack(alignment: .topLeading) {
             Color(red: 0.965, green: 0.937, blue: 0.878)
             art.place(10, 10, 186, 201)
-            PostageStamp(art: content.art, focus: content.focus).place(280, 12, 40, 50)
+            stamp(40, 50).place(280, 12, 40, 50)
             // Only the ring runs over the stamp: its picture is dark, and the place name must stay readable.
             postmark.rotationEffect(.degrees(-10)).place(218, 26, 70, 70)
             if content.showsDate {
@@ -121,7 +121,7 @@ struct PostcardFront: View {
                 .font(Typeface.numerals(8.5)).tracking(1.2).lineSpacing(1)
                 .foregroundStyle(Color(red: 0.137, green: 0.251, blue: 0.557))
                 .place(200, 18)
-            PostageStamp(art: content.art, focus: content.focus).place(278, 16, 38, 48)
+            stamp(38, 48).place(278, 16, 38, 48)
             postmark.rotationEffect(.degrees(-14)).place(227, 10, 58, 58)
             RuledLines(spacing: 22, color: Color(red: 0.851, green: 0.812, blue: 0.741)).place(200, 74, 116, 88)
             Text(messageOrHint(String(localized: "分享时在这里写几句话")))
@@ -191,8 +191,10 @@ struct PostcardFront: View {
 
     // MARK: Pieces
 
-    private var art: some View {
-        FilledImage(image: content.art, focus: content.focus)
+    private var art: some View { FilledImage(image: content.art, focus: content.focus(in: layout.window)) }
+
+    private func stamp(_ width: CGFloat, _ height: CGFloat) -> some View {
+        PostageStamp(art: content.art, focus: content.focus(in: CGSize(width: width - 10, height: height - 10)))
     }
 
     /// The ink is multiplied into the paper and picture like a real stamp; the code window sits on top unblended so it
@@ -214,7 +216,7 @@ struct PostcardFront: View {
     /// A postmark that lies on the picture: at the first of its places, or the next one that leaves every face free,
     /// and in white where the picture under it is too dark for ink to be read.
     private func pictureMark(on window: CGRect, angle: Double, size: CGFloat, at places: [(CGFloat, CGFloat)]) -> some View {
-        let tone = content.art.tone, image = content.art.size, focus = content.focus
+        let tone = content.art.tone, image = content.art.size, focus = content.focus(in: window.size)
         func isWhite(_ spot: CGRect) -> Bool {
             let part = PostmarkPlacement.part(under: spot, window: window, image: image, focus: focus)
             // The bare picture is stamped in white unless it is nearly white itself.
@@ -226,7 +228,7 @@ struct PostcardFront: View {
             if spot.maxY > window.maxY, isWhite(spot) { spot.origin.y = window.maxY - size }
             return spot
         }
-        let spot = PostmarkPlacement.choose(spots, window: window, image: image, focus: focus, faces: content.faces)
+        let spot = PostmarkPlacement.choose(spots, window: window, image: image, focus: focus, faces: content.scene.faces)
         return Group {
             if isWhite(spot) {
                 BrandPostmark(ink: .white, date: content.date, place: content.placeText, serial: content.serial,
@@ -359,8 +361,14 @@ struct VerticalText: View {
         var result: [[Character]] = [[]]
         // For each glyph in the current column: may a column begin with it (it starts a word)?
         var startsWord: [Bool] = []
+        // The same for the column before it, in the same paragraph.
+        var previous: [Bool] = []
         for (index, character) in characters.enumerated() {
-            if character == "\n" { result.append([]); startsWord = []; continue }
+            if character == "\n" {
+                fillLastColumn(&result, starts: startsWord, before: previous)
+                result.append([]); startsWord = []; previous = []
+                continue
+            }
             let glyph = vertical[character] ?? character
             if result[result.count - 1].count == perColumn {
                 // The characters before a comma or a full stop go to the next column with it, and an opening quote
@@ -385,12 +393,27 @@ struct VerticalText: View {
                     }
                 }
                 result += [column, carried]
+                previous = Array((startsWord + carriedStarts).prefix(column.count))
                 startsWord = carriedStarts
             }
             result[result.count - 1].append(glyph)
             startsWord.append(starts.contains(index) || !isHan(character))
         }
+        fillLastColumn(&result, starts: startsWord, before: previous)
         return result.filter { !$0.isEmpty }
+    }
+
+    /// A paragraph does not end in a column with a single character (孤字, clreq): the word before it comes along.
+    private static func fillLastColumn(_ columns: inout [[Character]], starts: [Bool], before previous: [Bool]) {
+        guard columns.count > 1, let last = columns.last, !previous.isEmpty, last.filter({ !closing.contains($0) }).count == 1 else { return }
+        let column = columns[columns.count - 2]
+        guard column.count == previous.count else { return }
+        var from = column.count - 1
+        // Back to where a word begins; neither a closing mark first in the column nor an opening one left behind.
+        while from > 0, !previous[from] || closing.contains(column[from]) || opening.contains(column[from - 1]) { from -= 1 }
+        guard from >= 2, column.count - from <= 3 else { return }
+        columns[columns.count - 1] = Array(column[from...]) + last
+        columns[columns.count - 2] = Array(column[..<from])
     }
 
     private static func isHan(_ character: Character) -> Bool {

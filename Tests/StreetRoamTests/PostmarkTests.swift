@@ -84,7 +84,8 @@ final class PostmarkDrawingTests: XCTestCase {
     private func front(_ layout: PostcardLayout, art: UIImage, faces: [CGRect] = []) throws -> CGImage {
         let content = PostcardContent(art: art, lineArt: nil, message: "", place: "Downtown E Front St",
                                       date: Date(timeIntervalSince1970: 1_797_000_000), serial: 7, signatureName: "",
-                                      signatureImage: nil, showsSignature: false, showsDate: false, showsCode: false, faces: faces)
+                                      signatureImage: nil, showsSignature: false, showsDate: false, showsCode: false,
+                                      focus: CGPoint(x: 0.5, y: 0.5), scene: PictureFocus.Scene(faces: faces))
         return try XCTUnwrap(PostcardExporter.image(layout: layout, content: content, width: 1328)?.cgImage)
     }
 

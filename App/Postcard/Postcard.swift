@@ -39,6 +39,18 @@ enum PostcardLayout: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// The size of the picture's window on this front, in points.
+    var window: CGSize {
+        switch self {
+        case .scenic: return CGSize(width: 186, height: 201)
+        case .margin: return CGSize(width: 300, height: 132)
+        case .instant: return CGSize(width: 304, height: 150)
+        case .airmail: return CGSize(width: 158, height: 116)
+        case .ticket: return CGSize(width: 220, height: 126)
+        case .fullBleed: return PostcardFormat.size
+        }
+    }
+
     /// Postmark ink for this front.
     var ink: Color {
         switch self {
@@ -77,8 +89,8 @@ struct Postcard: Codable, Identifiable, Hashable {
     /// Who wrote `message`: the message model or the person. Cards saved before this field have none: treat them as
     /// written by hand.
     var messageSource: PlaceSource?
-    /// Which part of the picture the wide fronts show: the point kept in the middle of each picture window,
-    /// from 0 to 1 across and down. Nil: the middle.
+    /// Which part of the picture the fronts show: the point kept in the middle of each picture window, from 0 to 1
+    /// across and down. While it is the suggested one, or nil, each front finds its own (`PictureFocus`).
     var focus: FocusPoint?
     /// Where the app found the subject when the card was made, for "AI 推荐".
     var suggestedFocus: FocusPoint?
@@ -88,6 +100,15 @@ struct Postcard: Codable, Identifiable, Hashable {
 
     /// Every file of this card inside the store directory.
     var files: [String] { [artFile] + (photoFile.map { [$0] } ?? []) }
+
+    /// The part of the picture the person chose, the middle or one moved by hand. Nil: every front finds its own.
+    var chosenFocus: FocusPoint? { focus == suggestedFocus ? nil : focus }
+
+    /// What the fronts go by when the person has not chosen.
+    var scene: PictureFocus.Scene {
+        // Not `suggestedFocus`: one found after the card was shared is offered, but does not change the card.
+        PictureFocus.Scene(subject: focus?.point, faces: (faces ?? []).map(\.rect), framed: look != nil)
+    }
 
     /// Everything a shared copy of this card shows; it changes when the card on the map is out of date.
     var mapStamp: String {
@@ -184,10 +205,13 @@ struct PostcardContent {
     var showsDate: Bool
     /// The App Store code inside the postmark appears only on shared images.
     var showsCode: Bool
-    /// The point of the picture kept in the middle of each picture window.
-    var focus: CGPoint = CGPoint(x: 0.5, y: 0.5)
-    /// The faces in the picture, 0 to 1 across and down.
-    var faces: [CGRect] = []
+    /// The point of the picture the person chose for the middle of each picture window. Nil: each front finds its own.
+    var focus: CGPoint?
+    /// The faces and the subject of the picture.
+    var scene = PictureFocus.Scene()
+
+    /// The point of the picture that goes to the middle of a picture window of this size.
+    func focus(in window: CGSize) -> CGPoint { focus ?? PictureFocus.point(for: window, image: art.size, scene: scene) }
 
     var placeText: String {
         let trimmed = place.trimmingCharacters(in: .whitespacesAndNewlines)

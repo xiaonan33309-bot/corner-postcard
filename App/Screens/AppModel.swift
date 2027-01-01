@@ -173,8 +173,7 @@ final class AppModel: ObservableObject {
                 // Saved at once: the words and the subject are added when they are ready, usually long before this.
                 let card = try self.store.add(art: art, encoded: encoded, original: original, look: shot.look, date: shot.created,
                                               location: shot.location)
-                self.complete(card.id, size: CGSize(width: art.width, height: art.height), message: message, subject: subject,
-                              faces: faces)
+                self.complete(card.id, message: message, subject: subject, faces: faces)
                 self.sourcePhoto = (card.id, photo)
                 self.freshCards.insert(card.id)
                 shots.remove(shot)
@@ -208,7 +207,7 @@ final class AppModel: ObservableObject {
 
     /// Adds the default words and the subject to a saved card, each as soon as it is there. Whatever the person has
     /// done with the card meanwhile stays as it is.
-    private func complete(_ id: Postcard.ID, size: CGSize, message: Task<String?, Never>, subject: Task<FocusPoint?, Never>,
+    private func complete(_ id: Postcard.ID, message: Task<String?, Never>, subject: Task<FocusPoint?, Never>,
                           faces: Task<[FaceBox], Never>) {
         Task { [weak self] in
             guard let text = await message.value, let self, !self.settled.contains(id),
@@ -219,9 +218,7 @@ final class AppModel: ObservableObject {
             withAnimation(Motion.settle) { self.update(card) }
         }
         Task { [weak self] in
-            let found = await subject.value
-            // What draws the eye is often not the person: the fronts must not cut a head off for it.
-            guard let focus = Self.focus(found, keeping: await faces.value, size: size), let self,
+            guard let focus = await subject.value, let self,
                   var card = self.store.cards.first(where: { $0.id == id }) else { return }
             card.suggestedFocus = focus
             if card.focus == nil, !self.settled.contains(id) { card.focus = focus }
@@ -370,19 +367,9 @@ final class AppModel: ObservableObject {
 
     /// The subject of a card's picture, from what was found when it was made or looked for now.
     func suggestedFocus(for card: Postcard, art: UIImage) async -> FocusPoint {
-        var found = card.suggestedFocus
-        if found == nil, let pixels = art.cgImage {
-            found = await Task.detached(priority: .userInitiated) { Self.subjectFocus(in: pixels) }.value
-        }
-        return Self.focus(found, keeping: card.faces ?? [], size: art.size) ?? .middle
-    }
-
-    /// The subject, moved where the fronts would otherwise cut a head off. Nil when nothing stands out and the middle
-    /// shows everyone.
-    nonisolated static func focus(_ subject: FocusPoint?, keeping faces: [FaceBox], size: CGSize) -> FocusPoint? {
-        let start = (subject ?? .middle).point
-        let kept = PictureFocus.keeping(faces.map(\.rect), from: start, image: size)
-        return kept == start ? subject : FocusPoint(kept)
+        if let saved = card.suggestedFocus { return saved }
+        guard let pixels = art.cgImage else { return .middle }
+        return await Task.detached(priority: .userInitiated) { Self.subjectFocus(in: pixels) }.value ?? .middle
     }
 
     /// Whether "换一句" can write another default message.
@@ -535,7 +522,7 @@ final class AppModel: ObservableObject {
         PostcardContent(art: art, lineArt: lineArt, message: card.message, place: card.place, date: card.created,
                         serial: card.serial, signatureName: signature.name, signatureImage: signature.drawn,
                         showsSignature: card.showsSignature, showsDate: card.showsDate, showsCode: showsCode,
-                        focus: (card.focus ?? .middle).point, faces: (card.faces ?? []).map(\.rect))
+                        focus: card.chosenFocus?.point, scene: card.scene)
     }
 
     func content(for draft: PostcardDraft, showsCode: Bool = false) -> PostcardContent {
@@ -543,8 +530,7 @@ final class AppModel: ObservableObject {
                         date: draft.card.created, serial: draft.card.serial, signatureName: signature.name,
                         signatureImage: signature.drawn, showsSignature: draft.card.showsSignature,
                         showsDate: draft.card.showsDate, showsCode: showsCode,
-                        focus: (draft.card.focus ?? .middle).point,
-                        faces: (draft.card.faces ?? []).map(\.rect))
+                        focus: draft.card.chosenFocus?.point, scene: draft.card.scene)
     }
 
     private func advance(_ value: Double) {
