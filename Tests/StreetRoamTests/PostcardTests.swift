@@ -754,8 +754,9 @@ final class PostcardTests: XCTestCase {
         return model
     }
 
+    /// Up to a minute: on a busy Mac opening took 13 seconds once and more than 20 the next time.
     private func opened(_ model: AppModel) async throws -> PostcardDraft? {
-        for _ in 0 ..< 200 {
+        for _ in 0 ..< 600 {
             if case .postcard(let draft) = model.phase { return draft }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -763,7 +764,7 @@ final class PostcardTests: XCTestCase {
     }
 
     private func wait(_ ready: () -> Bool) async throws {
-        for _ in 0 ..< 200 where !ready() { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0 ..< 600 where !ready() { try await Task.sleep(for: .milliseconds(50)) }
     }
 
     func testAPostcardIsSavedAndOpensBeforeItsSubjectAndWordsAreFound() async throws {
