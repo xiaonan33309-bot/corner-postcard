@@ -39,9 +39,9 @@ final class ModelPackTests: XCTestCase {
     }
 
     /// Draws a plain grey photo with a face in its middle; returns the red of the face and of a corner.
-    private func draw(with library: ModelLibrary) async throws -> (face: Int, corner: Int) {
+    private func draw(with library: ModelLibrary, face: CGRect = CGRect(x: 0.35, y: 0.4, width: 0.3, height: 0.3)) async throws -> (face: Int, corner: Int) {
         var renderer = try XCTUnwrap(TurboRenderer(library: library, memory: 8 << 30))
-        renderer.faces = { _ in [CGRect(x: 0.35, y: 0.4, width: 0.3, height: 0.3)] }
+        renderer.faces = { _ in [face] }
         let pixels = [UInt8](repeating: UInt8(grey), count: 1024 * 768 * 4)
         let provider = try XCTUnwrap(CGDataProvider(data: Data(pixels) as CFData))
         let photo = try XCTUnwrap(CGImage(width: 1024, height: 768, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4096,
@@ -62,6 +62,10 @@ final class ModelPackTests: XCTestCase {
         let drawn = try await draw(with: library)
         XCTAssertEqual(drawn.corner, grey, accuracy: 12, "the scene")
         XCTAssertEqual(drawn.face, 255 - grey, accuracy: 25, "the portrait")
+        // A smaller face goes onto the finished picture at the size it was drawn at.
+        let further = try await draw(with: library, face: CGRect(x: 0.45, y: 0.46, width: 0.1, height: 0.13))
+        XCTAssertEqual(further.corner, grey, accuracy: 12)
+        XCTAssertEqual(further.face, 255 - grey, accuracy: 25, "the portrait further away")
         // Found again after the app was closed.
         XCTAssertNotNil(TurboRenderer(library: ModelLibrary(root: root), memory: 8 << 30))
     }

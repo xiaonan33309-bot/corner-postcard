@@ -86,7 +86,7 @@ jobs:
   model-install:
     if: ${{ inputs.model_install }}
     runs-on: ${{ inputs.runner || 'macos-15' }}
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:

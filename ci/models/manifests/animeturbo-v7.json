@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "packs": [
+    {
+      "id": "animeturbo",
+      "version": 7,
+      "interface": 3,
+      "files": [
+        {
+          "path": "AnimeTurbo.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v7/animeturbo-v7--AnimeTurbo.mlpackage--Data--com.apple.CoreML--model.mlmodel",
+          "size": 2548270,
+          "sha256": "e4f9973ca3072c32866a26e259bfea9bffd0e1801695de34789c4da34524c5ab"
+        },
+        {
+          "path": "AnimeTurbo.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v7/animeturbo-v7--AnimeTurbo.mlpackage--Data--com.apple.CoreML--weights--weight.bin",
+          "size": 543484736,
+          "sha256": "d1a58024135c8dcbdae702df3a0bbb10b9c97d4ae3d7f01b684531d7958896ce"
+        },
+        {
+          "path": "AnimeTurbo.mlpackage/Manifest.json",
+          "url": "https://github.com/xiaonan33309-bot/streetroam-support/releases/download/models-animeturbo-v7/animeturbo-v7--AnimeTurbo.mlpackage--Manifest.json",
+          "size": 617,
+          "sha256": "f5749d60f438e221afcb33fda664b98deb103010472b57be2b6e90fe578eb435"
+        }
+      ],
+      "notes": {
+        "zh-Hans": "动漫画风模型更新：模型变小了（约 540 MB），晚霞的红色回来了，昏暗室内不再凭空画出星空，人像更像本人、深色皮肤保持本色（建议连接 Wi-Fi 下载）",
+        "en": "Anime model update: smaller (about 540 MB), sunsets keep their red, dim rooms no longer get made-up starry skies, portraits look more like the person and keep darker skin tones (Wi-Fi recommended)",
+        "ja": "アニメ描画モデル更新：サイズが小さく（約540MB）、夕焼けの赤が戻り、暗い室内に星空を描かなくなりました。ポートレートはより本人らしく、肌の色もそのままに（Wi-Fi推奨）"
+      },
+      "params": {
+        "portrait": 1.0,
+        "portraitMinimumSide": 80
+      },
+      "minAppBuild": 45
+    }
+  ],
+  "settings": [
+    {
+      "id": "animeturbo",
+      "version": 5,
+      "testersOnly": true,
+      "params": {
+        "portraitMinimumSide": 80
+      }
+    }
+  ]
+}
