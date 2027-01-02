@@ -151,6 +151,53 @@ final class PostcardTests: XCTestCase {
         XCTAssertGreaterThan(try difference(kept, plain), 4)
     }
 
+    /// A photo taken without AI 构图 still gets colours when it is saved as 存调色照片.
+    func testTonedPhotoWithoutALookGetsOne() async throws {
+        let bytes = NSMutableData()
+        let target = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(target, try street(), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(target))
+        let original = bytes as Data
+        XCTAssertFalse(ToneRenderer.suggestedLook(for: original).isNone)
+        let store = PostcardStore(directory: folder)
+        let art = try street()
+        try store.add(art: art, encoded: PostcardStore.encoded(art), original: original)
+        let card = try XCTUnwrap(store.cards.first)
+        XCTAssertNil(card.look)
+        let savedData = await store.tonedPhoto(for: card)
+        let kept = try PhotoInput.uprightImage(from: XCTUnwrap(savedData))
+        XCTAssertGreaterThan(try difference(kept, PhotoInput.uprightImage(from: original)), 1)
+    }
+
+    /// Strong contrast deepens shadows and leaves the middle alone, and every step of a dark ramp stays its own step.
+    func testContrastKeepsDetailInShadowsAndHighlights() throws {
+        for contrast in [0.08, 0.16, 0.26] {
+            let curve = (0...100).map { ToneRenderer.contrasted(Double($0) / 100, by: contrast) }
+            XCTAssertEqual(curve[0], 0, accuracy: 1e-9)
+            XCTAssertEqual(curve[50], 0.5, accuracy: 1e-9)
+            XCTAssertEqual(curve[100], 1, accuracy: 1e-9)
+            for (darker, lighter) in zip(curve, curve.dropFirst()) { XCTAssertGreaterThan(lighter, darker) }
+        }
+
+        // The same through Core Image: eight greys, each a 16-pixel square.
+        let greys: [UInt8] = [0, 30, 60, 90, 130, 188, 245, 255]
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 128, height: 16, bitsPerComponent: 8, bytesPerRow: 512,
+                                              space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for (index, grey) in greys.enumerated() {
+            let value = CGFloat(grey) / 255
+            context.setFillColor(try XCTUnwrap(CGColor(colorSpace: space, components: [value, value, value, 1])))
+            context.fill(CGRect(x: index * 16, y: 0, width: 16, height: 16))
+        }
+        let toned = try XCTUnwrap(ToneRenderer.apply(ToneLook(contrast: 0.26), to: XCTUnwrap(context.makeImage())))
+        context.draw(toned, in: CGRect(x: 0, y: 0, width: 128, height: 16))
+        let pixels = UnsafeRawBufferPointer(start: try XCTUnwrap(context.data), count: 512 * 16)
+        let got = greys.indices.map { Int(pixels[8 * 512 + ($0 * 16 + 8) * 4]) }
+        for (value, wanted) in zip(got, [0, 10, 30, 58, 109, 188, 251, 255]) {
+            XCTAssertEqual(Double(value), Double(wanted), accuracy: 3, "\(got)")
+        }
+    }
+
     /// Mean difference per colour value, 0 to 255.
     private func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
         func pixels(_ image: CGImage) throws -> [UInt8] {
@@ -721,8 +768,9 @@ final class PostcardTests: XCTestCase {
         return model
     }
 
+    /// Up to a minute: on a busy Mac opening took 13 seconds once and more than 20 the next time.
     private func opened(_ model: AppModel) async throws -> PostcardDraft? {
-        for _ in 0 ..< 200 {
+        for _ in 0 ..< 600 {
             if case .postcard(let draft) = model.phase { return draft }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -730,7 +778,7 @@ final class PostcardTests: XCTestCase {
     }
 
     private func wait(_ ready: () -> Bool) async throws {
-        for _ in 0 ..< 200 where !ready() { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0 ..< 600 where !ready() { try await Task.sleep(for: .milliseconds(50)) }
     }
 
     func testAPostcardIsSavedAndOpensBeforeItsSubjectAndWordsAreFound() async throws {
@@ -884,6 +932,17 @@ final class PostcardTests: XCTestCase {
         XCTAssertFalse(MessageSampler.isClean("绿茎斜伸，像刚栽好的样子。我摸了摸它们，它不动。"))
         XCTAssertFalse(MessageSampler.isClean("风很轻，吹过河面。风很轻，我也很轻。"))
         XCTAssertTrue(MessageSampler.isClean("一盏，一盏，路灯亮了。街上的人走得很慢。"), "a word may be said twice")
+    }
+
+    func testGuidanceFavoursWhatThePhotoShowsAndRulesOutTheUnlikely() {
+        // Characters 0 and 1 are equally likely for the photo; 1 is what the model writes for any photo.
+        let photo: [Float] = [2, 2, 0, -8], blank: [Float] = [0, 3, 0, 0]
+        let guided = MessageSampler.guided(photo, blank: blank, strength: 0.5, plausibility: 0.1)
+        XCTAssertGreaterThan(guided[0], guided[1])
+        XCTAssertEqual(guided[3], -.infinity, "far less likely than the best: ruled out")
+        XCTAssertTrue(guided[2].isFinite)
+        XCTAssertEqual(MessageSampler.guided(photo, blank: blank, strength: 0, plausibility: 0.1), photo, "off")
+        XCTAssertNotNil(MessageWriter.grey())
     }
 
     func testMessageModelLanguages() {
