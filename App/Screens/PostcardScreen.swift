@@ -220,12 +220,13 @@ struct PostcardScreen: View {
         return content
     }
 
-    private var savedFocus: CGPoint { (draft.card.focus ?? .middle).point }
+    /// What the front on screen shows now: moving it by hand starts from there.
+    private var shownFocus: CGPoint { model.content(for: draft).focus(in: (layout ?? draft.card.layout).window) }
 
     private func reposition(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 2)
             .onChanged { drag in
-                let start = dragStart ?? savedFocus
+                let start = dragStart ?? shownFocus
                 if dragStart == nil { dragStart = start }
                 // About one card width of finger travel crosses the whole picture.
                 let reach = max(width * 0.9, 1)

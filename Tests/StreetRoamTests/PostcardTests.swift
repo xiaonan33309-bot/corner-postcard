@@ -331,6 +331,20 @@ final class PostcardTests: XCTestCase {
                        ["路边有棵树︐", "枝干光秃︐叶", "子都落尽了︒", "你若在︐也该", "站在这里看︒"])
     }
 
+    func testAParagraphDoesNotEndInASingleCharacter() {
+        func columns(_ text: String) -> [String] {
+            VerticalText.columns(text, size: 12, height: 86, wordStarts: Set(0 ..< text.count)).map { String($0) }
+        }
+        XCTAssertEqual(columns("风从海上吹来了。"), ["风从海上吹", "来了︒"])
+        XCTAssertEqual(columns("风从海上慢慢吹"), ["风从海上慢", "慢吹"])
+        XCTAssertEqual(columns("风从海上慢慢吹\n好"), ["风从海上慢", "慢吹", "好"], "a line of its own stays")
+        XCTAssertEqual(columns("风从海，上慢吹"), ["风从海︐上", "慢吹"])
+        // A word comes along whole.
+        let text = "风从海上慢慢吹"
+        XCTAssertEqual(VerticalText.columns(text, size: 12, height: 86, wordStarts: [0, 1, 2, 4, 6]).map { String($0) },
+                       ["风从海上", "慢慢吹"])
+    }
+
     func testSystemTokenizerKeepsCommonWordsTogether() {
         let text = "路边有棵树，枝干光秃，叶子都落尽了。你若在，也该站在这里看。"
         let columns = VerticalText.columns(text, size: 12, height: 86).map { String($0) }
@@ -838,9 +852,13 @@ final class PostcardTests: XCTestCase {
         try await wait { model.store.cards.first?.faces != nil && model.store.cards.first?.focus != nil }
         var card = try XCTUnwrap(model.store.cards.first)
         XCTAssertEqual(card.faces, [face])
-        // The subject is near the bottom, the face in the upper half: the fronts keep the face.
-        XCTAssertLessThan(try XCTUnwrap(card.focus).y, finder.answer.y)
-        XCTAssertEqual(card.focus, card.suggestedFocus)
+        // The fronts go by the faces and the subject until the person chooses.
+        XCTAssertNil(card.chosenFocus)
+        XCTAssertEqual(card.scene.faces, [face.rect])
+        XCTAssertEqual(card.scene.subject, finder.answer.point)
+        var moved = card
+        moved.focus = .middle
+        XCTAssertEqual(model.content(for: moved, art: UIImage(cgImage: try street())).focus, CGPoint(x: 0.5, y: 0.5))
         XCTAssertEqual(face.y, 0.3, accuracy: 0.001)
         XCTAssertEqual(PostcardStore(directory: folder).cards.first?.faces, [face])
         let stamp = card.mapStamp
@@ -1025,7 +1043,8 @@ final class PostcardTests: XCTestCase {
         let model = AppModel(store: PostcardStore(directory: folder),
                              signature: SignatureStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, directory: folder),
                              messageWriter: nil)
-        XCTAssertEqual(model.content(for: card, art: UIImage(cgImage: try street())).focus, CGPoint(x: 0.5, y: 0.5))
+        let content = model.content(for: card, art: UIImage(cgImage: try street()))
+        for layout in PostcardLayout.allCases { XCTAssertEqual(content.focus(in: layout.window), CGPoint(x: 0.5, y: 0.5)) }
     }
 }
 #endif
